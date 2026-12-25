@@ -16,11 +16,11 @@ let tvmaze: Awaited<ReturnType<typeof startFakeTvmaze>>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Reply = { status: number; data: any };
 
-async function call(method: string, path: string, body?: unknown, key: string | null = KEY): Promise<Reply> {
+async function call(method: string, path: string, body?: unknown, key: string | null = KEY, profile?: string): Promise<Reply> {
   const response = await handler(
     new Request(`http://api${path}${path.includes("?") ? "&" : "?"}today=${today}`, {
       method,
-      headers: key ? { "x-app-key": key } : {},
+      headers: { ...(key ? { "x-app-key": key } : {}), ...(profile === undefined ? {} : { "x-profile": profile }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   );
@@ -32,7 +32,13 @@ const mark = (show: number, options: Record<string, unknown> = {}) =>
 const show = async (id: number) => (await call("GET", `/shows/${id}`)).data;
 
 beforeAll(async () => {
-  sql = await startSqlServer(process.env.TEST_DATABASE_URL ?? "postgres://postgres@127.0.0.1:5432/tvtracker_test");
+  const database = process.env.TEST_DATABASE_URL ?? "postgres://postgres@127.0.0.1:5432/tvtracker_test";
+  sql = await startSqlServer([database, `${database}_2`]);
+  process.env.DATABASE_URL = database;
+  process.env.PROFILES = JSON.stringify([
+    { id: "one", name: "One", database: "tvtracker_test" },
+    { id: "two", name: "Two", database: "tvtracker_test_2" },
+  ]);
   tvmaze = await startFakeTvmaze();
   process.env.SQL_ENDPOINT = sql.url;
   process.env.TVMAZE_URL = tvmaze.url;
@@ -44,13 +50,58 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   tvmaze.overrides.clear();
-  await sql.pool.query("truncate shows cascade");
+  for (const pool of sql.pools) await pool.query("truncate shows cascade");
 });
 
 describe("password", () => {
   it("refuses a missing or wrong password", async () => {
     expect((await call("GET", "/library", undefined, null)).status).toBe(401);
     expect((await call("GET", "/library", undefined, "nope")).status).toBe(401);
+  });
+});
+
+describe("profiles", () => {
+  const as = (profile: string) => (method: string, path: string, body?: unknown) => call(method, path, body, KEY, profile);
+
+  it("lists names only, and only with the password", async () => {
+    expect((await call("GET", "/profiles", undefined, null)).status).toBe(401);
+    expect((await call("GET", "/profiles")).data).toEqual([{ id: "one", name: "One" }, { id: "two", name: "Two" }]);
+  });
+
+  it("refuses an unknown profile instead of using someone else's", async () => {
+    for (const name of ["three", "", "ONE", "neondb"]) expect((await as(name)("GET", "/library")).status).toBe(410);
+  });
+
+  it("keeps old pages, which name no profile, on the first", async () => {
+    await call("POST", "/shows", { id: 1 });
+    expect((await as("one")("GET", "/library")).data).toHaveLength(1);
+    expect((await as("two")("GET", "/library")).data).toHaveLength(0);
+  });
+
+  it("shares nothing: series, viewings, settings, trends, undo, removal", async () => {
+    const [one, two] = [as("one"), as("two")];
+    await Promise.all([one("POST", "/shows", { id: 5 }), two("POST", "/shows", { id: 5 })]);
+    const batch = randomUUID();
+    await one("POST", "/shows/5/watches", { date: today, batch });
+    await one("PATCH", "/shows/5", { favorite: true, minutes_override: 10 });
+    expect((await two("GET", "/shows/5")).data).toMatchObject({ viewings: 0, favorite: false, minutes_override: null });
+    expect((await two("GET", "/stats?range=all")).data.totals.minutes).toBe(0);
+    expect((await two("GET", "/export")).data).not.toEqual((await one("GET", "/export")).data);
+
+    await two("DELETE", `/batches/${batch}`);
+    await two("DELETE", "/shows/5/watches", {});
+    await two("DELETE", "/shows/5");
+    expect((await one("GET", "/shows/5")).data).toMatchObject({ viewings: 6, minutes: 60, favorite: true });
+    expect((await two("GET", "/library")).data).toHaveLength(0);
+  });
+
+  it("does not mix requests that arrive together", async () => {
+    await as("one")("POST", "/shows", { id: 1 });
+    await as("two")("POST", "/shows", { id: 2 });
+    const answers = await Promise.all(
+      Array.from({ length: 40 }, (_, i) => as(i % 2 ? "two" : "one")("GET", "/library").then(({ data }) => data[0].id === (i % 2 ? 2 : 1))),
+    );
+    expect(answers.every(Boolean)).toBe(true);
   });
 });
 
@@ -130,9 +181,9 @@ describe("refreshing from TVmaze", () => {
 
   it("is not blocked by series TVmaze no longer has", async () => {
     await call("POST", "/shows", { id: 2 });
-    await sql.pool.query("insert into shows (id, name) select 900 + n, 'Gone' from generate_series(1, 12) n");
-    await sql.pool.query("update shows set synced_at = now() - interval '2 days'");
-    await sql.pool.query("update shows set synced_at = now() - interval '1 day' where id = 2");
+    await sql.pools[0]!.query("insert into shows (id, name) select 900 + n, 'Gone' from generate_series(1, 12) n");
+    await sql.pools[0]!.query("update shows set synced_at = now() - interval '2 days'");
+    await sql.pools[0]!.query("update shows set synced_at = now() - interval '1 day' where id = 2");
     expect((await call("POST", "/sync")).data).toEqual({ updated: 0, more: true });
     expect((await call("POST", "/sync")).data).toEqual({ updated: 1, more: false });
   });
@@ -335,7 +386,7 @@ describe("other routes", () => {
   it("refreshes only series that are due", async () => {
     await call("POST", "/shows", { id: 2 });
     expect((await call("POST", "/sync")).data.updated).toBe(0);
-    await sql.pool.query("update shows set synced_at = now() - interval '2 days'");
+    await sql.pools[0]!.query("update shows set synced_at = now() - interval '2 days'");
     expect((await call("POST", "/sync")).data.updated).toBe(1);
   });
 });

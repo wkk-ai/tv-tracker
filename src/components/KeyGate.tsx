@@ -18,7 +18,7 @@ export function KeyGate({ onUnlock }: { onUnlock: () => void }) {
     setBusy(true);
     setKey(password);
     try {
-      await request("/library");
+      await request("/profiles");
       onUnlock();
     } catch (reason) {
       setKey(null);

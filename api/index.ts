@@ -1,7 +1,8 @@
 // TV tracker API. Runs as a Neon Function next to the Neon database.
-// DATABASE_URL is injected by Neon. APP_KEY is the app password, set at deploy time.
+// DATABASE_URL is injected by Neon. APP_KEY is the app password and PROFILES says who uses the app, both set at deploy time.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { queryJson } from "./db.ts";
+import { asProfile, profiles, type Profile } from "./profiles.ts";
 import * as sql from "./queries.ts";
 import { fetchShow } from "./tvmaze.ts";
 
@@ -78,6 +79,17 @@ function passwordOk(given: string | null): boolean {
   if (!expected || !given) return false;
   const digest = (value: string) => createHash("sha256").update(value.trim()).digest();
   return timingSafeEqual(digest(given), digest(expected));
+}
+
+// ---------- Profile ----------
+
+/** Pages from before profiles existed do not name one. They belong to the first. */
+function profileFrom(request: Request): Profile {
+  const list = profiles();
+  const asked = request.headers.get("x-profile");
+  const found = asked === null ? list[0] : list.find(({ id }) => id === asked);
+  if (!found) throw new HttpError(410, "This profile does not exist");
+  return found;
 }
 
 // ---------- Actions ----------
@@ -210,7 +222,7 @@ function headers(origin: string | null): Record<string, string> {
     "x-content-type-options": "nosniff",
     "Access-Control-Allow-Origin": origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]!,
     "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE",
-    "Access-Control-Allow-Headers": "content-type,x-app-key",
+    "Access-Control-Allow-Headers": "content-type,x-app-key,x-profile",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
   };
@@ -227,7 +239,12 @@ export default async function handler(request: Request): Promise<Response> {
       await new Promise((resolve) => setTimeout(resolve, 400)); // Slows down guessing.
       return reply({ error: "Wrong password" }, 401);
     }
-    return reply(await route(request, new URL(request.url)));
+    const url = new URL(request.url);
+    // Needs no profile yet: the page asks this to let someone pick one.
+    if (request.method === "GET" && url.pathname === "/profiles") {
+      return reply(profiles().map(({ id, name }) => ({ id, name })));
+    }
+    return reply(await asProfile(profileFrom(request), () => route(request, url)));
   } catch (error) {
     if (error instanceof HttpError) return reply({ error: error.message }, error.status);
     console.error(error);

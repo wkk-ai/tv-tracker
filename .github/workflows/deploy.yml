@@ -33,6 +33,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: psql -h localhost -U postgres -c "create database tvtracker_test_2"
       - run: npm test
       # The Browse list is collected again once a week. If that fails, the copy in the repository is used.
       - id: week

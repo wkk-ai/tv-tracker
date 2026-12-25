@@ -10,7 +10,9 @@ await p.goto("http://localhost:5173/");
 await p.getByLabel("Password").fill("wrong"); await p.getByRole("button", { name: "Open" }).click();
 await p.getByText("Wrong password").waitFor(); ok("wrong password message", true);
 await p.getByLabel("Password").fill("dev"); await p.getByRole("button", { name: "Open" }).click();
-await p.getByRole("heading", { name: "Watch next" }).waitFor(); ok("login", true);
+await p.getByRole("heading", { name: "Who is watching?" }).waitFor(); ok("login asks who is watching", true);
+await p.getByRole("button", { name: "One" }).click(); await p.getByRole("heading", { name: "Watch next" }).waitFor(); ok("first profile", true);
+await p.reload(); await p.getByRole("heading", { name: "Watch next" }).waitFor(); ok("profile remembered", true);
 // find + add
 await p.getByRole("link", { name: "Browse", exact: true }).click(); await p.getByRole("button", { name: "Add Referee!" }).waitFor();
 await p.getByLabel("Genre").selectOption("Sports"); ok("genre", (await p.locator(".pick").count()) === 1); await p.getByLabel("Genre").selectOption("");
@@ -62,11 +64,24 @@ const dl = p.waitForEvent("download"); await p.getByRole("button", { name: "Down
 // a first visit: pick from posters, read about one, and mark one as seen at once
 const first = await b.newContext({ viewport: { width: 390, height: 844 } }); const q = await first.newPage(); q.setDefaultTimeout(5000);
 await q.addInitScript(() => localStorage.setItem("rerun-key", "dev"));
+await q.addInitScript(() => localStorage.setItem("rerun-profile", JSON.stringify({ id: "two", name: "Two" })));
 const mine = []; // An empty library, whatever the test database holds.
 await q.route("**/library?*", async (route) => { const answer = await route.fetch(); const all = await answer.json(); await route.fulfill({ response: answer, json: all.filter((show) => mine.includes(show.id)) }); });
 await q.goto("http://localhost:5173/"); await q.getByRole("heading", { name: "Pick what you watch" }).waitFor(); ok("empty app offers posters", (await q.locator(".pick").count()) > 5);
 mine.push(9); await q.getByRole("button", { name: /^Referee!/ }).click(); await q.getByText("34 episodes, 18 h 8 min").waitFor(); ok("details", true);
 await q.getByRole("button", { name: "Seen it all" }).click(); await q.getByText("Referee!: 34 episodes marked").waitFor(); ok("seen it all", true);
 await q.getByRole("button", { name: "Done, 1 series" }).click(); await q.getByRole("heading", { name: "Watch next" }).waitFor(); ok("done picking", true);
-await q.evaluate(() => fetch("http://localhost:8787/shows/9", { method: "DELETE", headers: { "x-app-key": "dev" } }));
+await q.evaluate(() => fetch("http://localhost:8787/shows/9", { method: "DELETE", headers: { "x-app-key": "dev", "x-profile": "two" } }));
+// switching profiles in one browser: separate series and theme, and the last choice stays
+const both = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" }); const s = await both.newPage(); s.setDefaultTimeout(5000);
+const theme = () => s.evaluate(() => document.documentElement.dataset.theme ?? "auto"); const sent = []; s.on("request", (r) => r.url().includes(":8787") && r.method() !== "OPTIONS" && sent.push(r.headers()["x-profile"]));
+await s.goto("http://localhost:5173/"); await s.evaluate(() => { localStorage.setItem("rerun-key", "dev"); localStorage.setItem("rerun-theme", "dark"); }); await s.reload();
+await s.getByRole("button", { name: "One" }).click(); await s.getByRole("heading", { name: "Watch next" }).waitFor(); ok("old theme goes to the first who picks", (await theme()) === "dark");
+await s.getByRole("link", { name: "Library" }).click(); await s.getByRole("heading", { name: "Library" }).waitFor(); await s.locator(".posters li").first().waitFor(); ok("one has series", true);
+await s.getByRole("button", { name: /Switch profile, now One/ }).click(); sent.length = 0; await s.getByRole("button", { name: "Two" }).click();
+await s.getByRole("heading", { name: "Pick what you watch" }).waitFor(); ok("two starts empty, with a theme of its own", (await theme()) === "auto");
+await s.waitForLoadState("networkidle"); ok("after switching, every request is for two", sent.length > 2 && sent.every((id) => id === "two"));
+await s.reload(); await s.getByRole("button", { name: /now Two/ }).waitFor(); ok("two is remembered", true);
+await s.evaluate(() => localStorage.setItem("rerun-profile", JSON.stringify({ id: "gone", name: "Gone" }))); await s.reload();
+await s.getByRole("heading", { name: "Who is watching?" }).waitFor(); ok("a removed profile asks again", true);
 await b.close();

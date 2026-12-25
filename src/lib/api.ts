@@ -1,5 +1,6 @@
 import { API_URL as LIVE_API } from "./config.ts";
 import { localDay } from "./format.ts";
+import { currentProfile } from "./profile.ts";
 import type { Pick as Series } from "./catalog.ts";
 import type { Scope, ShowDetail, WatchDate } from "./types.ts";
 
@@ -37,11 +38,17 @@ export class ApiError extends Error {
 const offline = () => new ApiError("No connection. Check the internet and try again.", 0);
 
 export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const profile = currentProfile();
+  if (!profile && path !== "/profiles") throw new ApiError("Choose a profile first.", 410);
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}${path.includes("?") ? "&" : "?"}today=${localDay()}`, {
       method,
-      headers: { "x-app-key": key ?? "", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+      headers: {
+        "x-app-key": key ?? "",
+        ...(profile ? { "x-profile": profile.id } : {}),
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(30_000),
     });
@@ -51,6 +58,7 @@ export async function request<T>(path: string, method = "GET", body?: unknown): 
   const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (response.ok && data !== null) return data;
   if (response.status === 401) window.dispatchEvent(new Event("rerun-locked"));
+  if (response.status === 410) window.dispatchEvent(new Event("rerun-no-profile"));
   throw new ApiError(data?.error ?? "The server did not answer. Try again.", response.status);
 }
 

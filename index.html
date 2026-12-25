@@ -14,7 +14,8 @@
     <title>TV Time</title>
     <script>
       try {
-        const theme = localStorage.getItem("rerun-theme");
+        const profile = JSON.parse(localStorage.getItem("rerun-profile"));
+        const theme = localStorage.getItem(profile ? `rerun-theme:${profile.id}` : "rerun-theme");
         if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
       } catch {}
     </script>

@@ -1,6 +1,8 @@
 // Small SQL client over Neon's HTTP endpoint. No driver, so the deployed bundle stays tiny.
 // Every query returns one JSON document in a column called "data".
 
+import { connectionString } from "./profiles.ts";
+
 type SqlReply = { rows?: { data: unknown }[]; message?: string; code?: string };
 
 export class SqlError extends Error {
@@ -12,7 +14,7 @@ export class SqlError extends Error {
 }
 
 export async function queryJson<T>(sql: string, params: unknown[] = []): Promise<T> {
-  const connection = process.env.DATABASE_URL ?? "";
+  const connection = connectionString();
   // SQL_ENDPOINT is only set on a developer machine, where a local Postgres stands in for Neon.
   const endpoint = process.env.SQL_ENDPOINT ?? `https://${new URL(connection).hostname}/sql`;
   const response = await fetch(endpoint, {

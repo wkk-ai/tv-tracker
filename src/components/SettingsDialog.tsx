@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { request } from "../lib/api.ts";
 import { localDay } from "../lib/format.ts";
+import { currentProfile, setTheme as saveTheme } from "../lib/profile.ts";
 import { useToast } from "./Toast.tsx";
 import { Dialog } from "./ui.tsx";
 
@@ -9,16 +10,6 @@ const THEMES = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
-
-function applyTheme(theme: string) {
-  if (theme === "auto") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-  try {
-    localStorage.setItem("rerun-theme", theme);
-  } catch {
-    // The choice then lasts until the page closes.
-  }
-}
 
 export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLock: () => void }) {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "auto");
@@ -32,7 +23,7 @@ export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLoc
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `tv-time-${localDay()}.json`;
+      link.download = `tv-time-${currentProfile()?.id}-${localDay()}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -56,7 +47,7 @@ export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLoc
               checked={theme === value}
               onChange={() => {
                 setTheme(value);
-                applyTheme(value);
+                saveTheme(value);
               }}
             />
             <span>{label}</span>

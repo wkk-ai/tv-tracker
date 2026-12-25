@@ -2,12 +2,14 @@ import { ChartNoAxesColumn, Compass, LibraryBig, Play, Settings } from "lucide-r
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { mutate } from "swr";
 import { KeyGate } from "./components/KeyGate.tsx";
+import { Avatar, ProfileGate } from "./components/ProfileGate.tsx";
 import { SettingsDialog } from "./components/SettingsDialog.tsx";
 import { ToastProvider } from "./components/Toast.tsx";
 import { WatchProvider } from "./components/Watch.tsx";
 import { api, hasKey, setKey } from "./lib/api.ts";
 import { refresh } from "./lib/data.ts";
 import { localDay } from "./lib/format.ts";
+import { currentProfile, setProfile, type Profile } from "./lib/profile.ts";
 import { useRoute } from "./lib/router.ts";
 import { Browse } from "./pages/Browse.tsx";
 import { Library } from "./pages/Library.tsx";
@@ -63,6 +65,8 @@ function useDailySync(active: boolean) {
 
 export function App() {
   const [unlocked, setUnlocked] = useState(hasKey);
+  const [profile, showProfile] = useState(currentProfile);
+  const [switching, setSwitching] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { path } = useRoute();
   const section = path.startsWith("/show/") ? "/library" : path;
@@ -76,9 +80,30 @@ export function App() {
     void mutate(() => true, undefined, { revalidate: false });
   }
 
+  function pick(next: Profile) {
+    const before = currentProfile();
+    setSwitching(false);
+    if (before?.id === next.id) return;
+    setProfile(next);
+    showProfile(next);
+    if (!before) return;
+    // A fresh page leaves nothing of the other person behind: no numbers on screen, no half-saved marks.
+    window.history.replaceState(null, "", "#/");
+    window.location.reload();
+  }
+
   useEffect(() => {
+    const onGone = () => {
+      setProfile(null);
+      showProfile(null);
+      void mutate(() => true, undefined, { revalidate: false });
+    };
     window.addEventListener("rerun-locked", lock);
-    return () => window.removeEventListener("rerun-locked", lock);
+    window.addEventListener("rerun-no-profile", onGone);
+    return () => {
+      window.removeEventListener("rerun-locked", lock);
+      window.removeEventListener("rerun-no-profile", onGone);
+    };
   }, []);
 
   // A new page starts at the top, and screen readers move there too.
@@ -89,9 +114,10 @@ export function App() {
     main.current?.focus({ preventScroll: true });
   }, [path]);
 
-  useDailySync(unlocked);
+  useDailySync(unlocked && profile !== null);
 
   if (!unlocked) return <KeyGate onUnlock={() => setUnlocked(true)} />;
+  if (!profile || switching) return <ProfileGate current={profile} onPick={pick} />;
 
   return (
     <ToastProvider>
@@ -112,15 +138,26 @@ export function App() {
               </a>
             ))}
           </nav>
-          <button
-            type="button"
-            className="icon-button tip-left"
-            aria-label="Settings"
-            data-tip="Settings"
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings size={20} aria-hidden="true" />
-          </button>
+          <div className="top-actions">
+            <button
+              type="button"
+              className="icon-button tip-left"
+              aria-label={`Switch profile, now ${profile.name}`}
+              data-tip="Switch profile"
+              onClick={() => setSwitching(true)}
+            >
+              <Avatar name={profile.name} />
+            </button>
+            <button
+              type="button"
+              className="icon-button tip-left"
+              aria-label="Settings"
+              data-tip="Settings"
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings size={20} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
       <main ref={main} id="main" tabIndex={-1}>

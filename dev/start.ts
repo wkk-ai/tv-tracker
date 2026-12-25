@@ -9,10 +9,16 @@ import { startSqlServer } from "./sql-server.ts";
 const real = process.argv.includes("--real");
 const database = process.env.DEV_DATABASE_URL ?? "postgres://postgres@127.0.0.1:5432/tvtracker";
 
-const sql = await startSqlServer(database);
+const second = new URL(database);
+second.pathname += "_2";
+const sql = await startSqlServer([database, second.href]);
 process.env.SQL_ENDPOINT = sql.url;
 process.env.DATABASE_URL = database;
 process.env.APP_KEY ??= "dev";
+process.env.PROFILES = JSON.stringify([
+  { id: "one", name: "One", database: new URL(database).pathname.slice(1) },
+  { id: "two", name: "Two", database: second.pathname.slice(1) },
+]);
 if (!real) {
   const tvmaze = await startFakeTvmaze(8788);
   process.env.TVMAZE_URL = tvmaze.url;

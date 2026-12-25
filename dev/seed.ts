@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 const API = "http://localhost:8787";
-const headers = { "x-app-key": process.env.APP_KEY ?? "dev", "content-type": "application/json" };
+const headers = { "x-profile": "one", "x-app-key": process.env.APP_KEY ?? "dev", "content-type": "application/json" };
 
 type Detail = { list: { id: number; aired: boolean }[] };
 
