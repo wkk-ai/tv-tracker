@@ -7,6 +7,7 @@ My own TV series tracker. It remembers which episodes I watched, how many times,
 ## What it does
 
 - **Watch next:** the next episode of every series in progress, one tap to mark it, and what comes out soon.
+- **Browse:** about 4,600 popular series with posters, new ones, best rated, by genre, plus search over everything. Tap a poster to read about it, then add it or mark it as seen.
 - **Library:** all series with posters, progress and time spent. Filter and sort.
 - **Series page:** seasons and episodes with pictures. Mark an episode, a season or everything.
 - **Rewatching:** mark a series again and its time counts again. Teal means first time, amber means seen again. "Start rewatch" puts a finished series back in Watch next.
@@ -45,6 +46,10 @@ The local password is `dev`.
 npm run lint && npm test && npm run build
 node tests/browser-flow.mjs   # with npm run dev running
 ```
+
+## Update the Browse list
+
+GitHub collects it again once a week. By hand: `node dev/catalog.ts`, which rewrites `public/catalog.json`.
 
 ## Update the API
 

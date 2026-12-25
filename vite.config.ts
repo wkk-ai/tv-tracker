@@ -19,7 +19,7 @@ function contentPolicy(): Plugin {
           `script-src 'self' 'sha256-${hash}'`,
           "style-src 'self' 'unsafe-inline'",
           "img-src 'self' https://static.tvmaze.com",
-          `connect-src ${API_URL} https://api.tvmaze.com`,
+          `connect-src 'self' ${API_URL} https://api.tvmaze.com`,
           "object-src 'none'",
           "base-uri 'none'",
         ].join("; ");

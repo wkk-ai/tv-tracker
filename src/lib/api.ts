@@ -1,5 +1,6 @@
 import { API_URL as LIVE_API } from "./config.ts";
 import { localDay } from "./format.ts";
+import type { Pick as Series } from "./catalog.ts";
 import type { Scope, ShowDetail, WatchDate } from "./types.ts";
 
 const API_URL = import.meta.env.VITE_API_URL ?? LIVE_API;
@@ -66,40 +67,54 @@ export const api = {
   sync: () => request<{ updated: number; more: boolean }>("/sync", "POST"),
 };
 
-export type SearchResult = {
-  id: number;
-  name: string;
-  premiered: string | null;
-  network: string | null;
-  genres: string[];
-  poster: string | null;
-};
-
 type RawResult = {
   show: {
     id: number;
     name: string;
     premiered: string | null;
     genres: string[] | null;
-    network: { name: string } | null;
-    webChannel: { name: string } | null;
+    rating: { average: number | null } | null;
     image: { medium?: string } | null;
   };
 };
 
-/** Search goes straight to TVmaze, which allows it from the browser. */
-export async function searchShows(query: string): Promise<SearchResult[]> {
-  const response = await fetch(`${TVMAZE_URL}/search/shows?q=${encodeURIComponent(query)}`).catch(() => {
+/** Searches and details come straight from TVmaze, which allows it from the browser. */
+async function askTvmaze<T>(path: string): Promise<T> {
+  const response = await fetch(`${TVMAZE_URL}${path}`).catch(() => {
     throw offline();
   });
-  if (response.status === 429) throw new ApiError("Too many searches. Wait a few seconds.", 429);
+  if (response.status === 429) throw new ApiError("Too many requests. Wait a few seconds.", 429);
   if (!response.ok) throw new ApiError("TVmaze did not answer. Try again.", response.status);
-  return ((await response.json()) as RawResult[]).map(({ show }) => ({
+  return (await response.json()) as T;
+}
+
+export async function searchShows(query: string): Promise<Series[]> {
+  const found = await askTvmaze<RawResult[]>(`/search/shows?q=${encodeURIComponent(query)}`);
+  return found.map(({ show }) => ({
     id: show.id,
     name: show.name,
     premiered: show.premiered,
-    network: show.network?.name ?? show.webChannel?.name ?? null,
+    rating: show.rating?.average ?? null,
     genres: show.genres ?? [],
     poster: show.image?.medium?.replace(/^http:(?!\/\/localhost)/, "https:") ?? null,
   }));
+}
+
+type RawPreview = {
+  summary: string | null;
+  averageRuntime: number | null;
+  _embedded?: { episodes: { number: number | null; airdate: string; runtime: number | null }[] };
+};
+
+/** What the details of a series not yet in the library show: its story and how much there is to watch. */
+export async function previewShow(id: number) {
+  const show = await askTvmaze<RawPreview>(`/shows/${id}?embed=episodes`);
+  const today = localDay();
+  const out = (show._embedded?.episodes ?? []).filter(({ number, airdate }) => number !== null && airdate && airdate <= today);
+  return {
+    // The browser turns the HTML into plain text, so nothing in it can run.
+    summary: new DOMParser().parseFromString(show.summary ?? "", "text/html").body.textContent.trim(),
+    episodes: out.length,
+    minutes: out.reduce((sum, { runtime }) => sum + (runtime ?? show.averageRuntime ?? 0), 0),
+  };
 }

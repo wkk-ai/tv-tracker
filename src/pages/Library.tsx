@@ -74,8 +74,8 @@ export function Library() {
       {data.length === 0 ? (
         <div className="empty">
           <p>Your library is empty.</p>
-          <a className="button primary" href="#/find">
-            Find a series
+          <a className="button primary" href="#/browse">
+            Browse series
           </a>
         </div>
       ) : (

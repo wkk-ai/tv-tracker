@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -32,6 +34,17 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # The Browse list is collected again once a week. If that fails, the copy in the repository is used.
+      - id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: catalog
+        uses: actions/cache@v4
+        with:
+          path: public/catalog.json
+          key: catalog-${{ steps.week.outputs.week }}-${{ hashFiles('dev/catalog.ts') }}
+      - if: steps.catalog.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: node dev/catalog.ts
       - run: npm run build
       - uses: actions/upload-pages-artifact@v3
         with:

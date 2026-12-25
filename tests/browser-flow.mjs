@@ -12,9 +12,11 @@ await p.getByText("Wrong password").waitFor(); ok("wrong password message", true
 await p.getByLabel("Password").fill("dev"); await p.getByRole("button", { name: "Open" }).click();
 await p.getByRole("heading", { name: "Watch next" }).waitFor(); ok("login", true);
 // find + add
-await p.getByRole("link", { name: "Find" }).click(); await p.getByLabel("Series name").pressSequentially("referee! ");
+await p.getByRole("link", { name: "Browse", exact: true }).click(); await p.getByRole("button", { name: "Add Referee!" }).waitFor();
+await p.getByLabel("Genre").selectOption("Sports"); ok("genre", (await p.locator(".pick").count()) === 1); await p.getByLabel("Genre").selectOption("");
+await p.getByLabel("Series name").pressSequentially("referee! ");
 await p.getByRole("button", { name: "Add Referee!" }).click(); await p.getByText("Referee! added").waitFor(); ok("add", true);
-await p.getByRole("button", { name: "Open" }).click(); await p.getByRole("heading", { name: "Referee!" }).waitFor(); ok("open from toast", true);
+await p.getByRole("button", { name: "Open", exact: true }).click(); await p.getByRole("heading", { name: "Referee!" }).waitFor(); ok("open from toast", true);
 // mark one
 await p.getByRole("button", { name: "Mark S01E01 as watched" }).click(); await p.getByText("S01E01 marked").waitFor(); 
 await p.locator(".show-stats").getByText("1 of 34").waitFor(); ok("mark one", true);
@@ -57,4 +59,14 @@ await p.goBack(); await p.getByRole("button", { name: "Remove series" }).click()
 await p.getByRole("heading", { name: "Library" }).waitFor(); await p.getByText("Referee! removed").waitFor(); ok("remove", (await p.getByText("Referee!", { exact: true }).count()) === 0);
 await p.getByRole("button", { name: "Settings" }).click(); await p.getByLabel("Dark").check();
 const dl = p.waitForEvent("download"); await p.getByRole("button", { name: "Download my history" }).click(); ok("download " + (await dl).suggestedFilename(), true);
+// a first visit: pick from posters, read about one, and mark one as seen at once
+const first = await b.newContext({ viewport: { width: 390, height: 844 } }); const q = await first.newPage(); q.setDefaultTimeout(5000);
+await q.addInitScript(() => localStorage.setItem("rerun-key", "dev"));
+const mine = []; // An empty library, whatever the test database holds.
+await q.route("**/library?*", async (route) => { const answer = await route.fetch(); const all = await answer.json(); await route.fulfill({ response: answer, json: all.filter((show) => mine.includes(show.id)) }); });
+await q.goto("http://localhost:5173/"); await q.getByRole("heading", { name: "Pick what you watch" }).waitFor(); ok("empty app offers posters", (await q.locator(".pick").count()) > 5);
+mine.push(9); await q.getByRole("button", { name: /^Referee!/ }).click(); await q.getByText("34 episodes, 18 h 8 min").waitFor(); ok("details", true);
+await q.getByRole("button", { name: "Seen it all" }).click(); await q.getByText("Referee!: 34 episodes marked").waitFor(); ok("seen it all", true);
+await q.getByRole("button", { name: "Done, 1 series" }).click(); await q.getByRole("heading", { name: "Watch next" }).waitFor(); ok("done picking", true);
+await q.evaluate(() => fetch("http://localhost:8787/shows/9", { method: "DELETE", headers: { "x-app-key": "dev" } }));
 await b.close();

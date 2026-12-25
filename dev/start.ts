@@ -17,6 +17,7 @@ if (!real) {
   const tvmaze = await startFakeTvmaze(8788);
   process.env.TVMAZE_URL = tvmaze.url;
   process.env.VITE_TVMAZE_URL = tvmaze.url;
+  process.env.VITE_CATALOG_URL = `${tvmaze.url}/catalog.json`;
 }
 process.env.VITE_API_URL = "http://localhost:8787";
 

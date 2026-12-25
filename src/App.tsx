@@ -1,4 +1,4 @@
-import { ChartNoAxesColumn, LibraryBig, Play, Search, Settings } from "lucide-react";
+import { ChartNoAxesColumn, Compass, LibraryBig, Play, Settings } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { mutate } from "swr";
 import { KeyGate } from "./components/KeyGate.tsx";
@@ -9,7 +9,7 @@ import { api, hasKey, setKey } from "./lib/api.ts";
 import { refresh } from "./lib/data.ts";
 import { localDay } from "./lib/format.ts";
 import { useRoute } from "./lib/router.ts";
-import { Find } from "./pages/Find.tsx";
+import { Browse } from "./pages/Browse.tsx";
 import { Library } from "./pages/Library.tsx";
 import { ShowPage } from "./pages/ShowPage.tsx";
 import { Trends } from "./pages/Trends.tsx";
@@ -19,7 +19,7 @@ const TABS = [
   { path: "/", label: "Watch next", Icon: Play },
   { path: "/library", label: "Library", Icon: LibraryBig },
   { path: "/trends", label: "Trends", Icon: ChartNoAxesColumn },
-  { path: "/find", label: "Find", Icon: Search },
+  { path: "/browse", label: "Browse", Icon: Compass },
 ];
 
 function Page({ path }: { path: string }) {
@@ -27,7 +27,7 @@ function Page({ path }: { path: string }) {
   if (show) return <ShowPage key={show[1]} id={Number(show[1])} />;
   if (path === "/library") return <Library />;
   if (path === "/trends") return <Trends />;
-  if (path === "/find") return <Find />;
+  if (path === "/browse") return <Browse />;
   return <WatchNext />;
 }
 

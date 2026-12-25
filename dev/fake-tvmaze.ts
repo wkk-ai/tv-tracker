@@ -61,6 +61,7 @@ function toShow(spec: Spec, base: string) {
     averageRuntime: spec.runtime,
     runtime: spec.runtime,
     url: `https://www.tvmaze.com/shows/${spec.id}`,
+    rating: { average: 9 - spec.id / 5 },
     summary: `<p><b>${spec.name}</b> follows a small group of people through a year that changes them.</p>`,
     image: image("poster"),
     network: { name: spec.network },
@@ -89,6 +90,9 @@ export async function startFakeTvmaze(port = 0) {
     };
     const image = /^\/img\/(\d+)-(\w+)\.svg$/.exec(url.pathname);
     if (image) return send(200, picture(SPECS.find((spec) => spec.id === Number(image[1]))!, image[2]!), "image/svg+xml");
+    if (url.pathname === "/catalog.json") {
+      return send(200, JSON.stringify(SPECS.map((spec) => [spec.id, spec.name, spec.start, 9 - spec.id / 5, `${base}/img/${spec.id}-poster.svg`, spec.genres])));
+    }
     if (url.pathname === "/search/shows") {
       const query = (url.searchParams.get("q") ?? "").toLowerCase();
       const found = SPECS.filter((spec) => spec.name.toLowerCase().includes(query));
