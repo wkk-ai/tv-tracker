@@ -1,0 +1,14 @@
+{
+  "name": "Rerun",
+  "short_name": "Rerun",
+  "description": "Which series I watched, how many times, and how long it took.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f5f6",
+  "theme_color": "#00776f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
