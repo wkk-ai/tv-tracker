@@ -88,17 +88,28 @@ async function card(id: number, today: string) {
   return found;
 }
 
-async function saveFromTvmaze(id: number): Promise<boolean> {
+async function saveFromTvmaze(id: number, onlyRefresh: boolean): Promise<boolean> {
   const show = await fetchShow(id);
   if (!show) return false;
-  await queryJson(sql.SAVE_SHOW, [JSON.stringify(show)]);
+  await queryJson(sql.SAVE_SHOW, [JSON.stringify(show), onlyRefresh]);
   return true;
 }
 
 async function sync() {
-  const stale = await queryJson<number[]>(sql.STALE_SHOWS, [SYNC_LIMIT]);
-  const results = await Promise.allSettled(stale.map(saveFromTvmaze));
-  return { updated: results.filter((result) => result.status === "fulfilled" && result.value).length };
+  const claimed = await queryJson<number[]>(sql.CLAIM_STALE, [SYNC_LIMIT]);
+  const results = await Promise.allSettled(claimed.map((id) => saveFromTvmaze(id, true)));
+  const failed = claimed.filter((_, index) => results[index]!.status === "rejected");
+  if (failed.length > 0) await queryJson(sql.RETRY_SYNC, [JSON.stringify(failed)]);
+  return {
+    updated: results.filter((result) => result.status === "fulfilled" && result.value).length,
+    more: claimed.length === SYNC_LIMIT,
+  };
+}
+
+/** Saying "done" about a series that is gone would hide a lost viewing. */
+function mustExist<T extends { known: boolean }>(result: T): T {
+  if (!result.known) throw new HttpError(404, "Series not in your library");
+  return result;
 }
 
 function settingsPatch(body: Input): Input {
@@ -123,7 +134,7 @@ const RANGES: Record<string, { days: number | null; bucket: "day" | "month" | "y
 };
 
 async function stats(range: string, today: string) {
-  const choice = RANGES[range];
+  const choice = Object.hasOwn(RANGES, range) ? RANGES[range] : undefined;
   if (!choice) throw new HttpError(400, "Unknown period");
   let from: string | null = null;
   if (range === "30d") from = isoDay(Date.parse(today) - 29 * DAY);
@@ -151,7 +162,7 @@ async function route(request: Request, url: URL): Promise<unknown> {
 
   if (at === "POST /shows" && !first) {
     const id = positiveInt((await readBody(request)).id, "series");
-    if (!(await saveFromTvmaze(id))) throw new HttpError(404, "TVmaze does not have this series");
+    if (!(await saveFromTvmaze(id, false))) throw new HttpError(404, "TVmaze does not have this series");
     return card(id, today);
   }
 
@@ -162,10 +173,10 @@ async function route(request: Request, url: URL): Promise<unknown> {
       return { ...(summary as object), ...detail };
     }
     if (request.method === "PATCH") {
-      await queryJson(sql.UPDATE_SHOW, [today, id, JSON.stringify(settingsPatch(await readBody(request)))]);
+      await queryJson(sql.UPDATE_SHOW, [id, JSON.stringify(settingsPatch(await readBody(request)))]);
       return card(id, today);
     }
-    if (request.method === "DELETE") return queryJson(sql.DELETE_SHOW, [id]);
+    if (request.method === "DELETE") return (await queryJson(sql.DELETE_SHOW, [id])) ?? { id };
   }
 
   if (root === "shows" && first && second === "watches") {
@@ -175,11 +186,9 @@ async function route(request: Request, url: URL): Promise<unknown> {
     const episode = optionalInt(body.episode, "episode");
     if (request.method === "POST") {
       const date = watchDate(body.date, today);
-      const result = await queryJson<object>(sql.ADD_WATCHES, [today, id, season, episode, uuid(body.batch), date]);
-      await queryJson(sql.FINISH_REWATCH, [today, id]);
-      return result;
+      return mustExist(await queryJson(sql.ADD_WATCHES, [today, id, season, episode, uuid(body.batch), date]));
     }
-    if (request.method === "DELETE") return queryJson(sql.REMOVE_WATCHES, [id, season, episode]);
+    if (request.method === "DELETE") return mustExist(await queryJson(sql.REMOVE_WATCHES, [id, season, episode]));
   }
 
   if (root === "batches" && first && !second) {

@@ -9,7 +9,7 @@ My own TV series tracker. It remembers which episodes I watched, how many times,
 - **Watch next:** the next episode of every series in progress, one tap to mark it, and what comes out soon.
 - **Library:** all series with posters, progress and time spent. Filter and sort.
 - **Series page:** seasons and episodes with pictures. Mark an episode, a season or everything.
-- **Rewatching:** mark a series again and its time counts again. Teal means first time, amber means seen again. "Rewatch one by one" puts a finished series back in Watch next.
+- **Rewatching:** mark a series again and its time counts again. Teal means first time, amber means seen again. "Start rewatch" puts a finished series back in Watch next.
 - **Trends:** total time, rewatch share, time per day, month or year, top series, genres, days of the week, a year calendar, streaks, and time still to watch.
 - **Old series:** pick today, the day each episode came out, another day, or "I don't remember". Viewings without a date count in the total but not in the charts.
 - **Episode length:** TVmaze often counts ad breaks. Each series has its own correction.

@@ -89,6 +89,34 @@ describe("adding series", () => {
   });
 });
 
+describe("refreshing from TVmaze", () => {
+  it("moves viewings when an episode gets a new id", async () => {
+    await call("POST", "/shows", { id: 5 });
+    await mark(5);
+    await mark(5);
+    tvmaze.overrides.set(5, (original) => ({
+      ...original,
+      _embedded: { episodes: original._embedded.episodes.map((episode, i) => (i === 0 ? { ...episode, id: 5777 } : episode)) },
+    }));
+    const { data } = await call("POST", "/shows", { id: 5 });
+    expect(data).toMatchObject({ episodes: 6, watched: 6, rounds: 2, minutes: 744 });
+  });
+
+  it("is not blocked by series TVmaze no longer has", async () => {
+    await call("POST", "/shows", { id: 2 });
+    await sql.pool.query("insert into shows (id, name) select 900 + n, 'Gone' from generate_series(1, 12) n");
+    await sql.pool.query("update shows set synced_at = now() - interval '2 days'");
+    await sql.pool.query("update shows set synced_at = now() - interval '1 day' where id = 2");
+    expect((await call("POST", "/sync")).data).toEqual({ updated: 0, more: true });
+    expect((await call("POST", "/sync")).data).toEqual({ updated: 1, more: false });
+  });
+
+  it("saves summaries with odd characters", async () => {
+    tvmaze.overrides.set(5, (original) => ({ ...original, summary: `&#0;&#55296;${"a".repeat(1999)}😀` }));
+    expect((await call("POST", "/shows", { id: 5 })).status).toBe(200);
+  });
+});
+
 describe("watching and rewatching", () => {
   beforeEach(async () => {
     await call("POST", "/shows", { id: 5 }); // 6 episodes of 62 minutes
@@ -96,7 +124,7 @@ describe("watching and rewatching", () => {
 
   it("counts one episode and moves to the next", async () => {
     await mark(5, { episode: 5001 });
-    expect(await show(5)).toMatchObject({ watched: 1, minutes: 62, rounds: 0, next: { number: 2 } });
+    expect(await show(5)).toMatchObject({ watched: 1, minutes: 62, rounds: 1, next: { number: 2 } });
   });
 
   it("counts the time of a series watched twice, twice", async () => {
@@ -127,21 +155,68 @@ describe("watching and rewatching", () => {
     expect(await show(5)).toMatchObject({ watched: 1, minutes: 62 });
   });
 
-  it("takes back only the last round", async () => {
-    await mark(5);
-    await mark(5);
-    await call("DELETE", "/shows/5/watches", {});
-    expect(await show(5)).toMatchObject({ rounds: 1, minutes: 372 });
+  it("takes back what was marked last, not older viewings", async () => {
+    await mark(5, { episode: 5001, date: "2025-01-05" });
+    await mark(5); // Fills the other five.
+    expect((await call("DELETE", "/shows/5/watches", { season: 1 })).data.removed).toBe(5);
+    const { list, watched } = await show(5);
+    expect(watched).toBe(1);
+    expect(list[0].last_watched).toBe("2025-01-05");
+  });
+
+  it("removes the undated viewing when that one was marked last", async () => {
+    await mark(5, { episode: 5001, date: daysAgo(3) });
+    await mark(5, { episode: 5001, date: null });
+    await call("DELETE", "/shows/5/watches", { episode: 5001 });
+    expect((await show(5)).list[0]).toMatchObject({ times: 1, last_watched: daysAgo(3) });
   });
 
   it("walks through a rewatch episode by episode, then stops", async () => {
     await mark(5);
     const started = await call("PATCH", "/shows/5", { rewatching: true });
-    expect(started.data).toMatchObject({ rewatching: true, next: { number: 1 } });
+    expect(started.data).toMatchObject({ rewatching: true, due: 6, minutes_left: 372, next: { number: 1 } });
     await mark(5, { episode: 5001 });
-    expect(await show(5)).toMatchObject({ rewatching: true, next: { number: 2 } });
-    await mark(5);
+    expect(await show(5)).toMatchObject({ rewatching: true, due: 5, next: { number: 2 } });
+    const batch = randomUUID();
+    expect((await mark(5, { batch })).data.added).toBe(5); // Finishes this rewatch only.
     expect(await show(5)).toMatchObject({ rewatching: false, rounds: 2, next: null });
+    await call("DELETE", `/batches/${batch}`); // Undo brings the rewatch back.
+    expect(await show(5)).toMatchObject({ rewatching: true, next: { number: 2 } });
+    await call("PATCH", "/shows/5", { rewatching: false });
+    expect(await show(5)).toMatchObject({ rewatching: false, next: null });
+  });
+
+  it("starts a rewatch at the first episode even with uneven counts, and asks for new episodes once", async () => {
+    await mark(5);
+    await mark(5, { episode: 5001 });
+    await call("PATCH", "/shows/5", { rewatching: true });
+    expect((await show(5)).next.number).toBe(1);
+    for (const number of [1, 2, 3, 4, 5, 6]) await mark(5, { episode: 5000 + number });
+    tvmaze.overrides.set(5, (original) => ({
+      ...original,
+      _embedded: { episodes: [...original._embedded.episodes, { ...original._embedded.episodes[0]!, id: 5099, number: 7 }] },
+    }));
+    await call("POST", "/shows", { id: 5 });
+    expect(await show(5)).toMatchObject({ rewatching: false, next: { number: 7 }, rounds: 2 });
+    await mark(5, { episode: 5099 });
+    expect((await show(5)).next).toBeNull();
+  });
+
+  it("says so when the series is gone", async () => {
+    await call("DELETE", "/shows/5");
+    expect((await mark(5)).status).toBe(404);
+    expect((await call("DELETE", "/shows/5/watches", { season: 1 })).status).toBe(404);
+    expect((await call("DELETE", "/shows/5")).status).toBe(200);
+  });
+
+  it("counts an undated episode as out when a later one is", async () => {
+    tvmaze.overrides.set(2, (original) => ({
+      ...original,
+      _embedded: { episodes: original._embedded.episodes.map((episode, i) => (i === 1 ? { ...episode, airdate: "" } : episode)) },
+    }));
+    const { data } = await call("POST", "/shows", { id: 2 });
+    expect((await show(2)).list[1]).toMatchObject({ airdate: null, aired: true });
+    expect(data.aired).toBe(30);
   });
 
   it("uses each episode's own date on request, and refuses future dates", async () => {
@@ -215,6 +290,7 @@ describe("trends", () => {
       expect(data.totals.minutes).toBe(0);
     }
     expect((await call("GET", "/stats?range=year")).status).toBe(400);
+    expect((await call("GET", "/stats?range=constructor")).status).toBe(400);
   });
 });
 

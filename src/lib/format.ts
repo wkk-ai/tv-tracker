@@ -24,14 +24,15 @@ export const count = (value: number, one: string, many = `${one}s`) =>
 
 const parse = (day: string) => new Date(`${day}T00:00:00`);
 
-export const longDate = (day: string) =>
-  parse(day).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" });
-export const shortDate = (day: string) => parse(day).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
-export const weekdayDate = (day: string) =>
-  parse(day).toLocaleDateString(LOCALE, { weekday: "short", day: "numeric", month: "short" });
-export const monthName = (day: string) => parse(day).toLocaleDateString(LOCALE, { month: "short" });
-export const monthYear = (day: string) =>
-  parse(day).toLocaleDateString(LOCALE, { month: "short", year: "numeric" });
+/** Building a date formatter is slow, so each one is built once and reused. */
+function dateFormat(options: Intl.DateTimeFormatOptions) {
+  const format = new Intl.DateTimeFormat(LOCALE, options);
+  return (day: string) => format.format(parse(day));
+}
+export const longDate = dateFormat({ day: "numeric", month: "short", year: "numeric" });
+export const shortDate = dateFormat({ day: "numeric", month: "short" });
+export const monthName = dateFormat({ month: "short" });
+export const monthYear = dateFormat({ month: "short", year: "numeric" });
 
 export const episodeCode = (episode: { season: number; number: number }) =>
   `S${String(episode.season).padStart(2, "0")}E${String(episode.number).padStart(2, "0")}`;
@@ -46,5 +47,5 @@ export function daysUntil(day: string, from = localDay()): string {
   const days = Math.round((parse(day).getTime() - parse(from).getTime()) / 86_400_000);
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
-  return days < 7 ? `In ${days} days` : weekdayDate(day);
+  return days < 7 ? `In ${days} days` : longDate(day);
 }

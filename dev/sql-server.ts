@@ -10,6 +10,8 @@ export async function startSqlServer(connectionString: string, port = 0) {
   const pool = new pg.Pool({ connectionString });
   await pool.query(await readFile(new URL("../db/schema.sql", import.meta.url), "utf8"));
   const server = createServer(async (request, response) => {
+    // Only the API calls this. Refusing browsers keeps other websites away from the local database.
+    if (request.headers.origin) return void response.writeHead(403).end();
     let text = "";
     for await (const chunk of request) text += chunk;
     const { query, params } = JSON.parse(text) as { query: string; params: unknown[] };

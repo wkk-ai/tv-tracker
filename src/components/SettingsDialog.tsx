@@ -46,7 +46,7 @@ export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLoc
   return (
     <Dialog title="Settings" onClose={onClose}>
       <fieldset className="segmented">
-        <legend>Colours</legend>
+        <legend>Theme</legend>
         {THEMES.map(({ value, label }) => (
           <label key={value}>
             <input
@@ -68,7 +68,7 @@ export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLoc
           {busy ? "Preparing…" : "Download my history"}
         </button>
         <button type="button" className="button" onClick={onLock}>
-          Lock this device
+          Log out
         </button>
       </div>
     </Dialog>

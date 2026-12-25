@@ -1,5 +1,4 @@
-import { Check, ChevronDown, Minus, Plus, RotateCcw } from "lucide-react";
-import { memo } from "react";
+import { Check, ChevronDown, Minus, Plus, Undo2 } from "lucide-react";
 import { count, duration, episodeCode, longDate } from "../lib/format.ts";
 import type { Episode } from "../lib/types.ts";
 import { Artwork } from "./ui.tsx";
@@ -31,7 +30,7 @@ const cellClass = (episode: Episode) =>
 /** One cell per episode: empty, seen once, seen again. */
 function Strip({ episodes }: { episodes: Episode[] }) {
   return (
-    <span className="strip" aria-hidden="true">
+    <span className={episodes.length > 45 ? "strip dense" : "strip"} aria-hidden="true">
       {episodes.map((episode) => (
         <span key={episode.id} className={cellClass(episode)} />
       ))}
@@ -46,7 +45,7 @@ type RowProps = {
   onUnmark: (episode: Episode) => void;
 };
 
-const EpisodeRow = memo(function EpisodeRow({ episode, busy, onMark, onUnmark }: RowProps) {
+function EpisodeRow({ episode, busy, onMark, onUnmark }: RowProps) {
   const code = episodeCode(episode);
   const facts = [
     episode.airdate ? longDate(episode.airdate) : "No date yet",
@@ -87,17 +86,23 @@ const EpisodeRow = memo(function EpisodeRow({ episode, busy, onMark, onUnmark }:
       )}
     </li>
   );
-});
+}
 
-type SeasonProps = Omit<RowProps, "episode"> & {
+type SeasonProps = {
   season: Season;
+  /** The whole series is in rewatch mode. */
+  rewatching: boolean;
+  busy: boolean;
+  isBusy: (episodeId: number) => boolean;
+  onMark: (episode: Episode) => void;
+  onUnmark: (episode: Episode) => void;
   open: boolean;
   onToggle: () => void;
   onMarkSeason: () => void;
   onUnmarkSeason: () => void;
 };
 
-export function SeasonBlock({ season, open, busy, onToggle, onMark, onUnmark, onMarkSeason, onUnmarkSeason }: SeasonProps) {
+export function SeasonBlock({ season, rewatching, open, busy, isBusy, onToggle, onMark, onUnmark, onMarkSeason, onUnmarkSeason }: SeasonProps) {
   const complete = season.aired > 0 && season.rounds > 0;
   const panelId = `season-${season.number}`;
   return (
@@ -118,16 +123,16 @@ export function SeasonBlock({ season, open, busy, onToggle, onMark, onUnmark, on
           <span className="season-actions">
             <button
               type="button"
-              className="icon-button tip-left"
+              className="icon-button tip-left season-undo"
               disabled={busy || season.watched === 0}
-              aria-label={`Remove last viewing of season ${season.number}`}
-              data-tip="Remove last viewing"
+              aria-label={`Undo last marking of season ${season.number}`}
+              data-tip="Undo last marking"
               onClick={onUnmarkSeason}
             >
-              <RotateCcw size={18} aria-hidden="true" />
+              <Undo2 size={18} aria-hidden="true" /> <span aria-hidden="true">Undo last</span>
             </button>
             <button type="button" className="button" disabled={busy} onClick={onMarkSeason}>
-              {complete ? "Watched again" : "Mark season"}
+              {!complete ? "Mark season" : rewatching ? "Mark rewatch" : "Mark again"}
             </button>
           </span>
         )}
@@ -135,7 +140,7 @@ export function SeasonBlock({ season, open, busy, onToggle, onMark, onUnmark, on
       {open && (
         <ul id={panelId} className="episodes" aria-label={`Season ${season.number}, ${count(season.episodes.length, "episode")}`}>
           {season.episodes.map((episode) => (
-            <EpisodeRow key={episode.id} episode={episode} busy={busy} onMark={onMark} onUnmark={onUnmark} />
+            <EpisodeRow key={episode.id} episode={episode} busy={isBusy(episode.id)} onMark={onMark} onUnmark={onUnmark} />
           ))}
         </ul>
       )}

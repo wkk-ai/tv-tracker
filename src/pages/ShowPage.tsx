@@ -6,9 +6,9 @@ import { Artwork, Dialog, Loading, Problem } from "../components/ui.tsx";
 import { WatchDialog } from "../components/WatchDialog.tsx";
 import { api } from "../lib/api.ts";
 import { useShow } from "../lib/data.ts";
-import { count, duration, episodeCode, weekdayDate } from "../lib/format.ts";
+import { count, duration, episodeCode, longDate } from "../lib/format.ts";
 import { STATUS_LABEL, statusOf } from "../lib/status.ts";
-import type { Scope, ShowDetail } from "../lib/types.ts";
+import type { Episode, Scope, ShowDetail } from "../lib/types.ts";
 
 type Open =
   | { kind: "mark"; scope: Scope; title: string; firstTime: boolean }
@@ -35,7 +35,7 @@ function LengthDialog({ show, onClose, onSave }: { show: ShowDetail; onClose: ()
     <Dialog title="Episode length" onClose={onClose}>
       <form onSubmit={submit}>
         <p className="muted">
-          TVmaze often counts ad breaks. Type the real length to correct the hours, or leave it empty to use TVmaze.
+          Wrong length? Type the real minutes, without ad breaks. Leave empty for the default.
         </p>
         <label className="date-field">
           Minutes per episode
@@ -62,18 +62,25 @@ function LengthDialog({ show, onClose, onSave }: { show: ShowDetail; onClose: ()
 
 export function ShowPage({ id }: { id: number }) {
   const { data: show, error, mutate } = useShow(id);
-  const { busy, mark, unmark, run } = useWatch();
+  const { isBusy, mark, unmark, change } = useWatch();
   const [open, setOpen] = useState<Open>(null);
   const [toggled, setToggled] = useState<Record<number, boolean>>({});
 
-  if (error && !show) return <Problem error={error} onRetry={() => void mutate()} />;
+  if (error && (!show || error.status === 404)) return <Problem error={error} onRetry={() => void mutate()} />;
   if (!show) return <Loading />;
 
   const status = statusOf(show);
   const seasons = groupSeasons(show.list);
   const currentSeason = show.next?.season ?? seasons[0]?.number;
-  const complete = show.aired > 0 && show.rounds > 0;
+  const complete = show.aired > 0 && show.watched === show.aired;
+  const busy = isBusy(id);
+  const lengthMissing = show.aired > 0 && show.average_runtime === null && show.minutes_override === null;
+  // With unseen episodes, "2×" only holds up to a point. Say which.
+  const gap = show.list.findIndex((episode) => episode.aired && episode.times === 0);
+  const seenTo = gap > 0 ? show.list[gap - 1] : undefined;
   const close = () => setOpen(null);
+  // Marking the last episode of a season must not fold it away under the finger.
+  const keepOpen = (episode: Episode) => setToggled((current) => ({ ...current, [episode.season]: true }));
   const facts = [show.network, years(show), show.genres.join(", ")].filter(Boolean);
 
   return (
@@ -82,7 +89,7 @@ export function ShowPage({ id }: { id: number }) {
         <ArrowLeft size={18} aria-hidden="true" /> Library
       </a>
       <div className="show-head">
-        <Artwork src={show.poster_large ?? show.poster} kind="poster" eager />
+        <Artwork src={show.poster} large={show.poster_large} kind="poster" eager />
         <div className="show-text">
           <div className="show-title">
             <h1>{show.name}</h1>
@@ -92,27 +99,29 @@ export function ShowPage({ id }: { id: number }) {
               aria-pressed={show.favorite}
               aria-label="Favourite"
               data-tip={show.favorite ? "Remove favourite" : "Favourite"}
-              onClick={() => void run(() => api.update(id, { favorite: !show.favorite }))}
+              onClick={() => change(id, () => api.update(id, { favorite: !show.favorite }), show.favorite ? "Removed from favourites" : "Added to favourites")}
             >
               <Star size={22} fill={show.favorite ? "currentColor" : "none"} aria-hidden="true" />
             </button>
           </div>
-          <p className="muted">{facts.join(", ")}</p>
+          <p className="muted">{[STATUS_LABEL[status], ...facts].join(", ")}</p>
           <dl className="show-stats">
             <div>
               <dt>Times watched</dt>
-              <dd className={show.rounds > 1 ? "again" : undefined}>{show.rounds}×</dd>
+              <dd className={show.rounds > 1 ? "again" : undefined}>
+                {show.rounds}×{seenTo && show.rounds > 0 && <small> up to {episodeCode(seenTo)}</small>}
+              </dd>
             </div>
             <div>
               <dt>Time spent</dt>
               <dd>{duration(show.minutes)}</dd>
             </div>
             <div>
-              <dt>{complete ? "Of that, rewatching" : "Time left"}</dt>
-              <dd>{duration(complete ? show.rewatch_minutes : show.minutes_left)}</dd>
+              <dt>{show.due === 0 ? "Rewatching" : "Time left"}</dt>
+              <dd>{show.due === 0 ? duration(show.rewatch_minutes) : lengthMissing ? "Unknown" : duration(show.minutes_left)}</dd>
             </div>
             <div>
-              <dt>{STATUS_LABEL[status]}</dt>
+              <dt>Episodes</dt>
               <dd>
                 {show.watched} of {show.aired}
               </dd>
@@ -124,9 +133,9 @@ export function ShowPage({ id }: { id: number }) {
                 type="button"
                 className="button primary"
                 disabled={busy}
-                onClick={() => void mark(id, { episode: show.next!.id }, episodeCode(show.next!))}
+                onClick={() => mark(id, { episode: show.next!.id }, episodeCode(show.next!))}
               >
-                <Check size={18} aria-hidden="true" /> Watched {episodeCode(show.next)}
+                <Check size={18} aria-hidden="true" /> Mark {episodeCode(show.next)} watched
               </button>
             )}
             {show.aired > 0 && (
@@ -143,7 +152,7 @@ export function ShowPage({ id }: { id: number }) {
                   })
                 }
               >
-                <Repeat size={18} aria-hidden="true" /> {complete ? "Watched it all again" : "Watched it all"}
+                <Repeat size={18} aria-hidden="true" /> {!complete ? "Mark all watched" : show.rewatching ? "Finish rewatch" : "Mark all again"}
               </button>
             )}
             {complete && !show.rewatching && !show.next && (
@@ -151,20 +160,20 @@ export function ShowPage({ id }: { id: number }) {
                 type="button"
                 className="button"
                 disabled={busy}
-                onClick={() => void run(() => api.update(id, { rewatching: true }), "Back in Watch next from the first episode")}
+                onClick={() => change(id, () => api.update(id, { rewatching: true }), "In Watch next again, from the first episode")}
               >
-                <Play size={18} aria-hidden="true" /> Rewatch one by one
+                <Play size={18} aria-hidden="true" /> Start rewatch
               </button>
             )}
             {show.rewatching && (
-              <button type="button" className="button" disabled={busy} onClick={() => void run(() => api.update(id, { rewatching: false }), "Rewatch ended")}>
-                End rewatch
+              <button type="button" className="button" disabled={busy} onClick={() => change(id, () => api.update(id, { rewatching: false }), "Rewatch stopped")}>
+                Stop rewatch
               </button>
             )}
           </div>
-          {show.aired > 0 && show.average_runtime === null && show.minutes_override === null && (
+          {lengthMissing && (
             <div className="notice">
-              TVmaze does not know how long the episodes are, so no hours are counted.
+              Episode length is missing, so time is not counted.
               <button type="button" className="button" onClick={() => setOpen({ kind: "length" })}>
                 Set length
               </button>
@@ -172,7 +181,7 @@ export function ShowPage({ id }: { id: number }) {
           )}
           {show.coming?.airdate && (
             <p className="muted">
-              Next out {weekdayDate(show.coming.airdate)}, {episodeCode(show.coming)}
+              Next out {longDate(show.coming.airdate)}, {episodeCode(show.coming)}
             </p>
           )}
           {show.summary && (
@@ -198,13 +207,21 @@ export function ShowPage({ id }: { id: number }) {
         <SeasonBlock
           key={season.number}
           season={season}
+          rewatching={show.rewatching}
           busy={busy}
+          isBusy={(episode) => isBusy(id, episode)}
           open={toggled[season.number] ?? season.number === currentSeason}
           onToggle={() =>
             setToggled({ ...toggled, [season.number]: !(toggled[season.number] ?? season.number === currentSeason) })
           }
-          onMark={(episode) => void mark(id, { episode: episode.id }, episodeCode(episode))}
-          onUnmark={(episode) => void unmark(id, { episode: episode.id })}
+          onMark={(episode) => {
+            keepOpen(episode);
+            mark(id, { episode: episode.id }, episodeCode(episode));
+          }}
+          onUnmark={(episode) => {
+            keepOpen(episode);
+            unmark(id, { episode: episode.id });
+          }}
           onMarkSeason={() =>
             setOpen({
               kind: "mark",
@@ -228,7 +245,7 @@ export function ShowPage({ id }: { id: number }) {
           className="button"
           disabled={busy}
           onClick={() =>
-            void run(() => api.update(id, { stopped: !show.stopped }), show.stopped ? "Back in your list" : "Moved to Stopped")
+            change(id, () => api.update(id, { stopped: !show.stopped }), show.stopped ? "Back in your list" : "Moved to Stopped")
           }
         >
           {show.stopped ? "Resume watching" : "Stop watching"}
@@ -247,23 +264,23 @@ export function ShowPage({ id }: { id: number }) {
           onClose={close}
           onConfirm={(date) => {
             close();
-            void mark(id, open.scope, open.title, date);
+            mark(id, open.scope, open.title, date);
           }}
         />
       )}
       {open?.kind === "unmark" && (
-        <Dialog title={`Remove the last viewing of ${open.title}?`} onClose={close}>
-          <p className="muted">Its time leaves your totals. This cannot be undone.</p>
+        <Dialog title={`Undo the last marking of ${open.title}?`} onClose={close}>
+          <p className="muted">Takes back what you marked last here, and its time. This cannot be undone.</p>
           <div className="dialog-actions">
             <button
               type="button"
               className="button danger"
               onClick={() => {
                 close();
-                void unmark(id, open.scope);
+                unmark(id, open.scope);
               }}
             >
-              Remove viewing
+              Undo marking
             </button>
           </div>
         </Dialog>
@@ -274,7 +291,7 @@ export function ShowPage({ id }: { id: number }) {
           onClose={close}
           onSave={(minutes) => {
             close();
-            void run(() => api.update(id, { minutes_override: minutes }), "Length saved");
+            change(id, () => api.update(id, { minutes_override: minutes }), "Length saved");
           }}
         />
       )}
@@ -283,17 +300,17 @@ export function ShowPage({ id }: { id: number }) {
           <p className="muted">
             {show.viewings > 0
               ? `Its ${count(show.viewings, "viewing")} and ${duration(show.minutes)} are deleted too. This cannot be undone.`
-              : "It leaves your library."}
+              : "It will leave your library."}
           </p>
           <div className="dialog-actions">
             <button
               type="button"
               className="button danger"
               disabled={busy}
-              onClick={async () => {
+              onClick={() => {
                 close();
                 window.location.hash = "/library";
-                await run(() => api.remove(id), `${show.name} removed`);
+                change(id, () => api.remove(id), `${show.name} removed`);
               }}
             >
               Remove series

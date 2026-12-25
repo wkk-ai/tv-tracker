@@ -1,14 +1,20 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { ApiError, request, setKey } from "../lib/api.ts";
 
 export function KeyGate({ onUnlock }: { onUnlock: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  function fail(message: string) {
+    setError(message);
+    field.current?.focus();
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const password = String(new FormData(event.currentTarget).get("password") ?? "").trim();
-    if (!password) return setError("Type the password.");
+    if (!password) return fail("Type the password.");
     setBusy(true);
     setKey(password);
     try {
@@ -16,7 +22,7 @@ export function KeyGate({ onUnlock }: { onUnlock: () => void }) {
       onUnlock();
     } catch (reason) {
       setKey(null);
-      setError(reason instanceof ApiError ? reason.message : "Something failed. Try again.");
+      fail(reason instanceof ApiError ? reason.message : "Something failed. Try again.");
       setBusy(false);
     }
   }
@@ -30,6 +36,7 @@ export function KeyGate({ onUnlock }: { onUnlock: () => void }) {
         <input type="text" name="username" autoComplete="username" value="rerun" readOnly hidden />
         <label htmlFor="password">Password</label>
         <input
+          ref={field}
           id="password"
           name="password"
           type="password"

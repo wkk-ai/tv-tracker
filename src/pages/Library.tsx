@@ -56,8 +56,9 @@ export function Library() {
   const { data, error, mutate } = useLibrary();
   const { query } = useRoute();
   const filter = FILTERS.find((name) => name === query.get("show")) ?? "all";
-  const sortName = query.get("sort") ?? "recent";
-  const sort = SORTS[sortName] ?? SORTS.recent!;
+  const asked = query.get("sort") ?? "";
+  const sortName = Object.hasOwn(SORTS, asked) ? asked : "recent";
+  const sort = SORTS[sortName]!;
 
   if (error && !data) return <Problem error={error} onRetry={() => void mutate()} />;
   if (!data) return <Loading />;
@@ -98,7 +99,7 @@ export function Library() {
             </div>
             <label className="select">
               <span>Sort by</span>
-              <select value={sortName in SORTS ? sortName : "recent"} onChange={(event) => setQuery("sort", event.target.value)}>
+              <select value={sortName} onChange={(event) => setQuery("sort", event.target.value)}>
                 {Object.entries(SORTS).map(([value, { label }]) => (
                   <option key={value} value={value}>
                     {label}

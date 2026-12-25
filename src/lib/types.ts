@@ -24,11 +24,13 @@ export type Show = {
   episodes: number;
   aired: number;
   watched: number;
-  /** Full times through: 2 means every episode that is out was seen at least twice. */
+  /** How often everything up to the first unseen episode was watched. */
   rounds: number;
   viewings: number;
   minutes: number;
   rewatch_minutes: number;
+  /** Episodes to watch: never seen, or due again in a rewatch. */
+  due: number;
   minutes_left: number;
   last_watched: string | null;
   next: EpisodeRef | null;
@@ -45,7 +47,6 @@ export type Episode = EpisodeRef & {
 export type ShowDetail = Show & {
   summary: string | null;
   poster_large: string | null;
-  language: string | null;
   tvmaze_url: string | null;
   average_runtime: number | null;
   minutes_override: number | null;

@@ -40,10 +40,11 @@ function TableView({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   );
 }
 
-export const TimeLegend = () => (
+export const TimeLegend = ({ soFar }: { soFar?: boolean }) => (
   <ul className="legend">
     <li className="once">First time</li>
     <li className="again">Rewatch</li>
+    {soFar && <li className="striped">So far</li>}
   </ul>
 );
 
@@ -56,12 +57,12 @@ export function TimeChart({ stats }: { stats: Stats }) {
   const { buckets, bucket } = stats;
   const { top, ticks } = axis(Math.max(...buckets.map((item) => item.first + item.rewatch)));
   const last = buckets.length - 1;
-  const every = Math.ceil(buckets.length / 6);
+  const every = Math.ceil(buckets.length / 4);
   const shown = active === null ? undefined : buckets[active];
 
   return (
     <>
-      <div className="time-chart" aria-hidden="true" onPointerLeave={() => setActive(null)}>
+      <div className="time-chart" aria-hidden="true" onPointerLeave={(event) => event.pointerType === "mouse" && setActive(null)}>
         <div className="grid-lines">
           {ticks.map((tick) => (
             <span key={tick} style={{ bottom: `${(tick / top) * 100}%` }}>
@@ -84,9 +85,9 @@ export function TimeChart({ stats }: { stats: Stats }) {
               {(last - index) % every === 0 && <span className="tick">{bucketTick[bucket](item.start)}</span>}
             </div>
           ))}
-        </div>
         {shown && active !== null && (
-          <div className="chart-tip" style={{ left: `${((active + 0.5) / buckets.length) * 100}%` }} data-side={active > last / 2 ? "right" : "left"}>
+          // Slides from left-aligned to right-aligned along the chart, so it never leaves it.
+          <div className="chart-tip" style={{ left: `${(active / last || 0) * 100}%`, translate: `${(active / last || 0) * -100}%` }}>
             <strong>
               {bucketName[bucket](shown.start)}
               {active === last && bucket !== "day" && ", so far"}
@@ -95,6 +96,7 @@ export function TimeChart({ stats }: { stats: Stats }) {
             {shown.rewatch > 0 && <span>{duration(shown.rewatch)} rewatching</span>}
           </div>
         )}
+        </div>
       </div>
       <TableView
         head={["When", "First time", "Rewatch"]}
@@ -144,7 +146,7 @@ export function GenreBars({ genres }: { genres: Stats["genres"] }) {
           <span className="bar-line" aria-hidden="true">
             <span className="once" style={{ width: `${(genre.minutes / max) * 100}%` }} />
           </span>
-          <span className="value">{hours(genre.minutes)}</span>
+          <span className="value">{duration(genre.minutes)}</span>
         </li>
       ))}
     </ul>
@@ -159,7 +161,7 @@ export function WeekdayBars({ weekdays }: { weekdays: number[] }) {
     <ul className="weekday-bars">
       {weekdays.map((minutes, index) => (
         <li key={WEEKDAYS[index]}>
-          <span className="value">{minutes > 0 ? hours(minutes) : ""}</span>
+          <span className="value">{minutes > 0 ? hours(minutes < 60 ? minutes : Math.round(minutes / 60) * 60) : ""}</span>
           <span className="bar-slot" aria-hidden="true">
             <span className="once" style={{ height: `${(minutes / max) * 100}%` }} />
           </span>
@@ -189,7 +191,7 @@ export function YearCalendar({ calendar, today }: { calendar: Stats["calendar"];
 
   return (
     <>
-      <div className="calendar" aria-hidden="true" onPointerLeave={() => setActive(null)}>
+      <div className="calendar" aria-hidden="true" onPointerLeave={(event) => event.pointerType === "mouse" && setActive(null)}>
         {weeks.map((days, week) => {
           const first = days.find((day) => day.endsWith("-01"));
           return (
@@ -208,7 +210,7 @@ export function YearCalendar({ calendar, today }: { calendar: Stats["calendar"];
         })}
       </div>
       <div className="calendar-foot">
-        <span className="muted">{active ? label(active) : "Point at a day to see its time"}</span>
+        <span className="muted">{active ? label(active) : "Pick a day"}</span>
         <span className="scale" aria-hidden="true">
           Less
           {[0, 1, 2, 3, 4].map((level) => (

@@ -1,7 +1,8 @@
+import { API_URL as LIVE_API } from "./config.ts";
 import { localDay } from "./format.ts";
 import type { Scope, ShowDetail, WatchDate } from "./types.ts";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "https://API_HOST";
+const API_URL = import.meta.env.VITE_API_URL ?? LIVE_API;
 const TVMAZE_URL = import.meta.env.VITE_TVMAZE_URL ?? "https://api.tvmaze.com";
 const KEY_STORAGE = "rerun-key";
 
@@ -32,6 +33,8 @@ export class ApiError extends Error {
   }
 }
 
+const offline = () => new ApiError("No connection. Check the internet and try again.", 0);
+
 export async function request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let response: Response;
   try {
@@ -42,7 +45,7 @@ export async function request<T>(path: string, method = "GET", body?: unknown): 
       signal: AbortSignal.timeout(30_000),
     });
   } catch {
-    throw new ApiError("No connection. Check the internet and try again.", 0);
+    throw offline();
   }
   const data = (await response.json().catch(() => null)) as (T & { error?: string }) | null;
   if (response.ok && data !== null) return data;
@@ -56,11 +59,11 @@ export const api = {
     request<unknown>(`/shows/${id}`, "PATCH", patch),
   remove: (id: number) => request<unknown>(`/shows/${id}`, "DELETE"),
   mark: (id: number, scope: Scope, date: WatchDate, batch: string) =>
-    request<{ added: number }>(`/shows/${id}/watches`, "POST", { ...scope, date, batch }),
+    request<{ added: number; times: number }>(`/shows/${id}/watches`, "POST", { ...scope, date, batch }),
   unmark: (id: number, scope: Scope) => request<{ removed: number }>(`/shows/${id}/watches`, "DELETE", scope),
   undo: (batch: string) => request<unknown>(`/batches/${batch}`, "DELETE"),
   redate: (batch: string, date: WatchDate) => request<unknown>(`/batches/${batch}`, "PATCH", { date }),
-  sync: () => request<{ updated: number }>("/sync", "POST"),
+  sync: () => request<{ updated: number; more: boolean }>("/sync", "POST"),
 };
 
 export type SearchResult = {
@@ -86,7 +89,9 @@ type RawResult = {
 
 /** Search goes straight to TVmaze, which allows it from the browser. */
 export async function searchShows(query: string): Promise<SearchResult[]> {
-  const response = await fetch(`${TVMAZE_URL}/search/shows?q=${encodeURIComponent(query)}`);
+  const response = await fetch(`${TVMAZE_URL}/search/shows?q=${encodeURIComponent(query)}`).catch(() => {
+    throw offline();
+  });
   if (response.status === 429) throw new ApiError("Too many searches. Wait a few seconds.", 429);
   if (!response.ok) throw new ApiError("TVmaze did not answer. Try again.", response.status);
   return ((await response.json()) as RawResult[]).map(({ show }) => ({

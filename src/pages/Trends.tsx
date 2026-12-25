@@ -55,7 +55,7 @@ function Dashboard({ stats }: { stats: Stats }) {
     <>
       <div className="summary">
         <div className="total">
-          <span>Time in front of the TV</span>
+          <span>Time watched</span>
           <strong>{duration(totals.minutes)}</strong>
           {compared && <span className="muted">{compared}</span>}
         </div>
@@ -65,37 +65,39 @@ function Dashboard({ stats }: { stats: Stats }) {
           <Stat
             label="Days in a row"
             value={String(stats.streak.current)}
-            note={`best ${stats.streak.longest}`}
+            note={`Longest: ${stats.streak.longest}`}
           />
           <Stat label="Still to watch" value={duration(stats.backlog.minutes)} note={count(stats.backlog.episodes, "episode")} />
         </dl>
       </div>
-      {totals.minutes === 0 ? (
+      {totals.viewings === 0 ? (
         <p className="empty">Nothing watched in this period.</p>
       ) : (
         <div className="panels">
           {dated && (
-            <Panel title={{ day: "Time per day", month: "Time per month", year: "Time per year" }[stats.bucket]} side={<TimeLegend />} wide>
+            <Panel title={{ day: "Time per day", month: "Time per month", year: "Time per year" }[stats.bucket]} side={<TimeLegend soFar={stats.bucket !== "day"} />} wide>
               <TimeChart stats={stats} />
               {totals.undated_minutes > 0 && (
-                <p className="muted">{duration(totals.undated_minutes)} without a date is only in the total.</p>
+                <p className="muted">{duration(totals.undated_minutes)} has no date, so it is not shown here.</p>
               )}
             </Panel>
           )}
-          <Panel title="Series that took the most time" side={<TimeLegend />}>
+          <Panel title="Most watched" side={<TimeLegend />}>
             <ShowBars shows={stats.shows} />
           </Panel>
           <div className="panel-stack">
-            <Panel title="Genres">
-              <GenreBars genres={stats.genres} />
-            </Panel>
+            {stats.genres.length > 0 && (
+              <Panel title="Genres">
+                <GenreBars genres={stats.genres} />
+              </Panel>
+            )}
             {dated && (
               <Panel
-                title="Days of the week"
+                title="By weekday"
                 side={
                   stats.biggest_day && (
                     <span className="muted">
-                      Record {duration(stats.biggest_day.minutes)}, {longDate(stats.biggest_day.day)}
+                      Best day: {longDate(stats.biggest_day.day)}, {duration(stats.biggest_day.minutes)}
                     </span>
                   )
                 }
@@ -105,7 +107,7 @@ function Dashboard({ stats }: { stats: Stats }) {
             )}
           </div>
           {stats.calendar.length > 0 && (
-            <Panel title="The last year, day by day" wide>
+            <Panel title="Day by day" wide>
               <YearCalendar calendar={stats.calendar} today={stats.today} />
             </Panel>
           )}
@@ -115,7 +117,7 @@ function Dashboard({ stats }: { stats: Stats }) {
   );
 }
 
-export default function Trends() {
+export function Trends() {
   const { query } = useRoute();
   const range = RANGES.find(({ value }) => value === query.get("range"))?.value ?? "12m";
   const { data, error, mutate } = useStats(range);
@@ -134,7 +136,17 @@ export default function Trends() {
           ))}
         </fieldset>
       </div>
-      {data ? <Dashboard stats={data} /> : error ? <Problem error={error} onRetry={() => void mutate()} /> : <Loading />}
+      {data?.range === range ? (
+        <Dashboard stats={data} />
+      ) : error ? (
+        <Problem error={error} onRetry={() => void mutate()} />
+      ) : data ? (
+        <div className="stale" aria-busy="true">
+          <Dashboard stats={data} />
+        </div>
+      ) : (
+        <Loading />
+      )}
     </>
   );
 }

@@ -41,13 +41,14 @@ export function plainText(html: string | null, max = 2000): string | null {
   const text = html
     .replace(/<[^>]*>/g, " ")
     .replace(/&(?:#(\d+)|(\w+));/g, (whole, code: string | undefined, name: string | undefined) => {
-      if (code) return Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : "";
+      if (code) return Number(code) > 0 && Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : "";
       return NAMED_ENTITIES[name ?? ""] ?? whole;
     })
     .replace(/\s+/g, " ")
     .replace(/ ([.,!?;:])/g, "$1")
     .trim();
-  return text ? text.slice(0, max) : null;
+  // Cutting can split an emoji in half, which Postgres refuses.
+  return text ? text.slice(0, max).toWellFormed().replaceAll("\0", "") : null;
 }
 
 const httpsUrl = (url: string | null | undefined) =>

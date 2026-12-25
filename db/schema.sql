@@ -18,7 +18,7 @@ create table if not exists shows (
   minutes_override smallint check (minutes_override between 1 and 600),
   favorite         boolean not null default false,
   stopped          boolean not null default false,
-  rewatch_target   smallint,                         -- set while rewatching one by one: watch each episode up to this count
+  rewatch_since    timestamptz,                      -- set by "Start rewatch": every episode is due again until marked after this
   added_at         timestamptz not null default now(),
   synced_at        timestamptz not null default now()
 );
@@ -40,7 +40,7 @@ create index if not exists episodes_airdate on episodes (airdate);
 -- One row per viewing. Watching an episode twice is two rows, so its time counts twice.
 create table if not exists watches (
   id         bigint generated always as identity primary key,
-  episode_id integer not null references episodes(id) on delete cascade,
+  episode_id integer not null references episodes(id), -- no cascade: a refresh must never delete history
   watched_on date,                                   -- null means "I don't remember when"
   batch      uuid not null,                          -- one tap in the app is one batch, so it can be undone or retried safely
   created_at timestamptz not null default now(),

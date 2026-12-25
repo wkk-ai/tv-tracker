@@ -1,5 +1,5 @@
 import { Tv, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 export function Loading() {
   return (
@@ -20,8 +20,10 @@ export function Problem({ error, onRetry }: { error: Error; onRetry: () => void 
   );
 }
 
+type ArtworkProps = { src: string | null; large?: string | null; kind: "poster" | "still"; eager?: boolean };
+
 /** Artwork with a quiet stand-in when TVmaze has none or it fails to load. */
-export function Artwork({ src, kind, eager }: { src: string | null; kind: "poster" | "still"; eager?: boolean }) {
+export function Artwork({ src, large, kind, eager }: ArtworkProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [width, height] = kind === "poster" ? [210, 295] : [250, 140];
   return (
@@ -29,6 +31,8 @@ export function Artwork({ src, kind, eager }: { src: string | null; kind: "poste
       {src && failed !== src ? (
         <img
           src={src}
+          srcSet={large ? `${src} 210w, ${large} 680w` : undefined}
+          sizes={large ? "(max-width: 700px) 104px, 240px" : undefined}
           alt=""
           width={width}
           height={height}
@@ -54,7 +58,8 @@ export function Progress({ watched, total, rewatch }: { watched: number; total: 
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  useEffect(() => {
+  // A layout effect closes the dialog while it is still on the page, which gives the focus back to the button.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => dialog?.close();

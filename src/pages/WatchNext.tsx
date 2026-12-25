@@ -8,21 +8,21 @@ import type { Show, Upcoming } from "../lib/types.ts";
 
 function NextCard({ show, busy, onMark }: { show: Show; busy: boolean; onMark: () => void }) {
   const next = show.next!;
-  const left = show.aired - show.watched;
   return (
     <li className="next-card">
       <a href={`#/show/${show.id}`} className="next-link">
         <Artwork src={show.poster} kind="poster" />
         <span className="next-text">
           <strong>{show.name}</strong>
+          {show.rewatching && <span className="rewatch-label">Rewatch</span>}
           <span className="next-episode">
             <b>{episodeCode(next)}</b> {next.name}
           </span>
           <span className="muted">
             {next.minutes > 0 && `${duration(next.minutes)}, `}
-            {show.rewatching ? "watching again" : `${left} left`}
+            {count(show.due, "episode")} left
           </span>
-          <Progress watched={show.watched} total={show.aired} rewatch={show.rewatching} />
+          <Progress watched={show.aired - show.due} total={show.aired} rewatch={show.rewatching} />
         </span>
       </a>
       <button
@@ -65,7 +65,7 @@ function ComingUp({ items }: { items: Upcoming[] }) {
 export function WatchNext() {
   const library = useLibrary();
   const upcoming = useUpcoming();
-  const { busy, mark } = useWatch();
+  const { isBusy, mark } = useWatch();
 
   if (library.error && !library.data) return <Problem error={library.error} onRetry={() => void library.mutate()} />;
   if (!library.data) return <Loading />;
@@ -84,7 +84,7 @@ export function WatchNext() {
         <h1>Watch next</h1>
         {going.length > 0 && (
           <p className="muted">
-            {count(going.length, "series", "series")} going, {duration(minutesLeft)} left
+            {count(going.length, "series", "series")}, {duration(minutesLeft)} left
           </p>
         )}
       </div>
@@ -104,8 +104,8 @@ export function WatchNext() {
                   <NextCard
                     key={show.id}
                     show={show}
-                    busy={busy}
-                    onMark={() => void mark(show.id, { episode: show.next!.id }, `${show.name} ${episodeCode(show.next!)}`)}
+                    busy={isBusy(show.id)}
+                    onMark={() => mark(show.id, { episode: show.next!.id }, `${show.name} ${episodeCode(show.next!)}`)}
                   />
                 ))}
               </ul>

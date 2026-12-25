@@ -1,17 +1,23 @@
 // All SQL lives here. $1 is always today's date on Will's device, unless noted.
 
-// An episode is out when its date has passed. Old series can have episodes without a date.
-const AIRED = "(e.airdate <= $1::date or (e.airdate is null and s.status = 'Ended'))";
+// An episode is out when its date has passed. Without a date, it is out if the series ended or a later one is out.
+const AIRED = `(e.airdate <= $1::date or (e.airdate is null and (s.status = 'Ended' or exists (
+  select 1 from episodes later
+  where later.show_id = e.show_id and later.airdate <= $1::date and (later.season, later.number) > (e.season, e.number)
+))))`;
 const MINUTES = "coalesce(s.minutes_override, e.runtime, s.average_runtime, 0)";
 
 const EPISODE_ROWS = `
-  select e.*, s.rewatch_target, ${AIRED} as aired, ${MINUTES}::int as minutes,
-         coalesce(w.times, 0)::int as times, w.last_watched
+  select e.*, ${AIRED} as aired, ${MINUTES}::int as minutes, coalesce(w.times, 0)::int as times, w.last_watched,
+         -- Seen before, but not yet since "Start rewatch".
+         coalesce(w.last_marked < s.rewatch_since, false) as due_again
   from episodes e
   join shows s on s.id = e.show_id
   left join (
     select episode_id, count(*) as times, max(watched_on) as last_watched, max(created_at) as last_marked
-    from watches group by episode_id
+    from watches
+    where $2::int is null or episode_id in (select id from episodes where show_id = $2::int)
+    group by episode_id
   ) w on w.episode_id = e.id`;
 
 const EPISODE_JSON = (alias: string) => `json_build_object(
@@ -23,25 +29,34 @@ const WATCH_DAY = (airdate: string, choice: string) => `
   case when ${choice}::text = 'aired' then case when ${airdate} <= $1::date then ${airdate} end
        else nullif(${choice}::text, 'aired')::date end`;
 
-/** Series cards. $2 is a series id, or null for all of them. */
+/**
+ * Series cards. $2 is a series id, or null for all of them.
+ * "rounds" is how often everything up to the first unseen episode was watched, so a new
+ * episode does not erase that a series was seen twice.
+ */
 export const LIBRARY = `
-with ep as (${EPISODE_ROWS} where $2::int is null or e.show_id = $2::int),
+with rows as (${EPISODE_ROWS} where $2::int is null or e.show_id = $2::int),
+ep as (
+  select *, bool_or(aired and times = 0) over (partition by show_id order by season, number, id) as past_gap from rows
+),
 totals as (
   select show_id,
          count(*)::int as episodes,
          count(*) filter (where aired)::int as aired,
          count(*) filter (where aired and times > 0)::int as watched,
-         coalesce(min(times) filter (where aired), 0)::int as rounds,
+         coalesce(min(times) filter (where aired and not past_gap), 0)::int as rounds,
          coalesce(sum(times), 0)::int as viewings,
          coalesce(sum(times * minutes), 0)::int as minutes,
          coalesce(sum(greatest(times - 1, 0) * minutes), 0)::int as rewatch_minutes,
-         coalesce(sum(minutes) filter (where aired and times = 0), 0)::int as minutes_left,
+         count(*) filter (where aired and (times = 0 or due_again))::int as due,
+         count(*) filter (where aired and due_again)::int as due_again,
+         coalesce(sum(minutes) filter (where aired and (times = 0 or due_again)), 0)::int as minutes_left,
          max(last_watched) as last_watched
   from ep group by show_id
 ),
 next_up as (
   select distinct on (show_id) show_id, ${EPISODE_JSON("ep")} as episode
-  from ep where aired and times < greatest(1, coalesce(rewatch_target, 1))
+  from ep where aired and (times = 0 or due_again)
   order by show_id, season, number
 ),
 coming as (
@@ -52,11 +67,11 @@ coming as (
 select coalesce(json_agg(json_build_object(
   'id', s.id, 'name', s.name, 'status', s.status, 'premiered', s.premiered, 'ended', s.ended,
   'network', s.network, 'genres', s.genres, 'poster', s.poster, 'added_at', s.added_at,
-  'favorite', s.favorite, 'stopped', s.stopped, 'rewatching', s.rewatch_target is not null,
+  'favorite', s.favorite, 'stopped', s.stopped, 'rewatching', coalesce(t.due_again, 0) > 0,
   'episodes', coalesce(t.episodes, 0), 'aired', coalesce(t.aired, 0), 'watched', coalesce(t.watched, 0),
   'rounds', coalesce(t.rounds, 0), 'viewings', coalesce(t.viewings, 0),
   'minutes', coalesce(t.minutes, 0), 'rewatch_minutes', coalesce(t.rewatch_minutes, 0),
-  'minutes_left', coalesce(t.minutes_left, 0), 'last_watched', t.last_watched,
+  'due', coalesce(t.due, 0), 'minutes_left', coalesce(t.minutes_left, 0), 'last_watched', t.last_watched,
   'next', n.episode, 'coming', c.episode
 ) order by s.name), '[]') as data
 from shows s
@@ -68,7 +83,7 @@ where $2::int is null or s.id = $2::int`;
 /** Everything about one series beyond its card. $2 is the series id. */
 export const SHOW_DETAIL = `
 select json_build_object(
-  'summary', s.summary, 'poster_large', s.poster_large, 'language', s.language, 'tvmaze_url', s.tvmaze_url,
+  'summary', s.summary, 'poster_large', s.poster_large, 'tvmaze_url', s.tvmaze_url,
   'average_runtime', s.average_runtime, 'minutes_override', s.minutes_override,
   'list', (
     select coalesce(json_agg(json_build_object(
@@ -81,7 +96,10 @@ select json_build_object(
 ) as data
 from shows s where s.id = $2::int`;
 
-/** Adds a series or refreshes it. $1 is the TVmaze record as JSON. Will's own settings are kept. */
+/**
+ * Adds a series or refreshes it. $1 is the TVmaze record as JSON, $2 true to only refresh one still in the library.
+ * Will's own settings and history are kept.
+ */
 export const SAVE_SHOW = `
 with input as (select $1::jsonb as doc),
 saved as (
@@ -91,6 +109,7 @@ saved as (
          doc->>'network', doc->>'language', array(select jsonb_array_elements_text(doc->'genres')),
          doc->>'poster', doc->>'poster_large', doc->>'summary', (doc->>'average_runtime')::smallint, doc->>'tvmaze_url'
   from input
+  where not $2::boolean or exists (select 1 from shows where id = (doc->>'id')::int)
   on conflict (id) do update set
     name = excluded.name, status = excluded.status, premiered = excluded.premiered, ended = excluded.ended,
     network = excluded.network, language = excluded.language, genres = excluded.genres, poster = excluded.poster,
@@ -110,88 +129,95 @@ upserted as (
     airdate = excluded.airdate, runtime = excluded.runtime, image = excluded.image, summary = excluded.summary
   returning id
 ),
+-- TVmaze sometimes gives the same episode a new id. Its viewings move to the new one.
+replaced as (
+  select e.id as old_id, min(i.id) as new_id
+  from saved
+  join episodes e on e.show_id = saved.id
+  join incoming i on i.season = e.season and i.number = e.number
+  where not exists (select 1 from incoming same where same.id = e.id)
+    and not exists (select 1 from episodes known where known.id = i.id)
+  group by e.id
+),
+moved as (
+  update watches w set episode_id = r.new_id from replaced r where w.episode_id = r.old_id returning w.id
+),
 -- Episodes TVmaze dropped go away too, unless Will has watched them.
 dropped as (
   delete from episodes e using saved
   where e.show_id = saved.id
     and not exists (select 1 from incoming i where i.id = e.id)
-    and not exists (select 1 from watches w where w.episode_id = e.id)
+    and (e.id in (select old_id from replaced) or not exists (select 1 from watches w where w.episode_id = e.id))
   returning e.id
 )
 select json_build_object('id', (select id from saved), 'episodes', (select count(*) from upserted)) as data`;
 
-/** Series that may have changed: checked daily, or every 30 days once ended. $1 is how many to return. */
-export const STALE_SHOWS = `
-select coalesce(json_agg(id), '[]') as data from (
-  select id from shows
-  where synced_at < now() - case when status = 'Ended' then interval '30 days' else interval '20 hours' end
-  order by synced_at limit $1::int
-) stale`;
+const SYNC_EVERY = "case when status = 'Ended' then interval '30 days' else interval '20 hours' end";
 
-/** $1 today, $2 id, $3 JSON with only the settings to change. */
-export const UPDATE_SHOW = `
-with patch as (select $3::jsonb as doc),
-rounds as (
-  select coalesce(min(times), 0) as done from (
-    select count(w.id) as times
-    from episodes e join shows s on s.id = e.show_id left join watches w on w.episode_id = e.id
-    where e.show_id = $2::int and ${AIRED}
-    group by e.id
-  ) counts
+/** Takes the next series due for a check and stamps them, so one that keeps failing cannot block the rest. $1 is how many. */
+export const CLAIM_STALE = `
+with claimed as (
+  update shows set synced_at = now()
+  where id in (select id from shows where synced_at < now() - ${SYNC_EVERY} order by synced_at limit $1::int)
+  returning id
 )
+select coalesce(json_agg(id), '[]') as data from claimed`;
+
+/** Puts series that failed back in line for an hour from now. $1 is a JSON list of ids. */
+export const RETRY_SYNC = `
+with again as (
+  update shows set synced_at = now() - ${SYNC_EVERY} + interval '1 hour'
+  where id in (select value::int from json_array_elements_text($1::json)) returning id
+)
+select json_build_object('waiting', (select count(*) from again)) as data`;
+
+/** $1 id, $2 JSON with only the settings to change. */
+export const UPDATE_SHOW = `
+with patch as (select $2::jsonb as doc)
 update shows set
   favorite = coalesce((doc->>'favorite')::boolean, favorite),
   stopped = coalesce((doc->>'stopped')::boolean, stopped),
   minutes_override = case when doc ? 'minutes_override' then (doc->>'minutes_override')::smallint else minutes_override end,
-  rewatch_target = case
-    when not doc ? 'rewatching' then rewatch_target
-    when (doc->>'rewatching')::boolean then (select done + 1 from rounds)
+  rewatch_since = case
+    when not doc ? 'rewatching' then rewatch_since
+    when (doc->>'rewatching')::boolean then now()
   end
-from patch where id = $2::int
+from patch where id = $1::int
 returning json_build_object('id', id) as data`;
 
-export const DELETE_SHOW = "delete from shows where id = $1::int returning json_build_object('id', id) as data";
+export const DELETE_SHOW = `
+with history as (
+  delete from watches where episode_id in (select id from episodes where show_id = $1::int) returning id
+)
+delete from shows where id = $1::int returning json_build_object('id', id) as data`;
 
 /**
  * Marks viewings. $2 series, $3 season or null, $4 episode or null, $5 batch, $6 date, 'aired' or null (unknown).
- * One episode always gains one viewing. A season or series gains one full round: every episode
- * that is out is brought up to one more than the least-watched one, so a half-seen season is
- * completed first and a finished one counts as watched again.
+ * One episode always gains one viewing. A season or series that is not complete gets its missing
+ * episodes: first those never seen, then those still due in a rewatch. A complete one gains a whole viewing.
  */
 export const ADD_WATCHES = `
-with scope as (
-  select e.id, e.airdate, count(w.id) as times
-  from episodes e join shows s on s.id = e.show_id left join watches w on w.episode_id = e.id
-  where e.show_id = $2::int
-    and ($3::int is null or e.season = $3::int)
-    and ($4::int is null or e.id = $4::int)
-    and ($4::int is not null or ${AIRED})
-  group by e.id
-),
-retried as (select 1 from watches where batch = $5::uuid),
+with ep as (${EPISODE_ROWS} where e.show_id = $2::int
+    and ($3::int is null or e.season = $3::int) and ($4::int is null or e.id = $4::int)),
+scope as (select * from ep where $4::int is not null or aired),
 added as (
   insert into watches (episode_id, watched_on, batch)
   select id, ${WATCH_DAY("airdate", "$6")}, $5::uuid
   from scope
-  where not exists (select 1 from retried)
-    and ($4::int is not null or times = (select min(times) from scope))
+  where not exists (select 1 from watches where batch = $5::uuid)
+    and ($4::int is not null or case
+      when (select bool_or(times = 0) from scope) then times = 0
+      when (select bool_or(due_again) from scope) then due_again
+      else true
+    end)
   on conflict (episode_id, batch) do nothing
   returning id
 )
-select json_build_object('added', (select count(*) from added)) as data`;
-
-/** Ends a one-by-one rewatch once every episode has reached the target. $2 series. */
-export const FINISH_REWATCH = `
-with closed as (
-  update shows s set rewatch_target = null
-  where s.id = $2::int and s.rewatch_target is not null and not exists (
-    select 1 from episodes e
-    where e.show_id = s.id and ${AIRED}
-      and (select count(*) from watches w where w.episode_id = e.id) < s.rewatch_target
-  )
-  returning s.id
-)
-select json_build_object('closed', (select count(*) from closed)) as data`;
+select json_build_object(
+  'known', exists (select 1 from shows where id = $2::int),
+  'added', (select count(*) from added),
+  'times', (select max(times) from scope) + (select count(*) from added)
+) as data`;
 
 /** $1 batch. */
 export const UNDO_BATCH = `
@@ -208,24 +234,21 @@ with changed as (
 )
 select json_build_object('changed', (select count(*) from changed)) as data`;
 
-/**
- * Takes back the latest viewing. $1 series, $2 season or null, $3 episode or null.
- * For a season or series only the most-watched episodes lose one, which undoes the last round.
- */
+/** Takes back what was marked last within an episode, season or series. $1 series, $2 season or null, $3 episode or null. */
 export const REMOVE_WATCHES = `
-with ranked as (
-  select w.id,
-         row_number() over (partition by e.id order by w.watched_on desc nulls last, w.id desc) as newest,
-         count(*) over (partition by e.id) as times
-  from watches w join episodes e on e.id = w.episode_id
+with scope as (
+  select w.id, w.batch from watches w join episodes e on e.id = w.episode_id
   where e.show_id = $1::int and ($2::int is null or e.season = $2::int) and ($3::int is null or e.id = $3::int)
 ),
 gone as (
   delete from watches where id in (
-    select id from ranked where newest = 1 and times = (select max(times) from ranked)
+    select id from scope where batch = (select batch from scope order by id desc limit 1)
   ) returning id
 )
-select json_build_object('removed', (select count(*) from gone)) as data`;
+select json_build_object(
+  'known', exists (select 1 from shows where id = $1::int),
+  'removed', (select count(*) from gone)
+) as data`;
 
 /** $1 today, $2 first day or null for all time, $3 bucket: day, month or year. */
 export const STATS = `

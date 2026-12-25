@@ -1,5 +1,5 @@
 import { Check, Plus } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useState } from "react";
 import useSWR from "swr";
 import { useToast } from "../components/Toast.tsx";
 import { Artwork, Loading } from "../components/ui.tsx";
@@ -53,8 +53,11 @@ function Result({ result, owned }: { result: SearchResult; owned: boolean }) {
 
 export function Find() {
   const { query } = useRoute();
-  const [text, setText] = useState(query.get("q") ?? "");
-  const term = useDeferredValue(useDebounced(text.trim(), 350));
+  const asked = query.get("q") ?? "";
+  const [text, setText] = useState(asked);
+  // Tapping "Find" again clears the address, so the field follows.
+  if (text.trim() !== asked) setText(asked);
+  const term = useDebounced(text.trim(), 350);
   const library = useLibrary();
   const search = useSWR(term.length > 1 ? ["search", term] : null, () => searchShows(term), { revalidateOnFocus: false });
   const owned = new Set(library.data?.map((show) => show.id));
@@ -83,7 +86,9 @@ export function Find() {
         </label>
       </search>
       <div aria-live="polite">
-        {search.error ? (
+        {term.length === 1 ? (
+          <p className="empty">Type at least 2 letters.</p>
+        ) : search.error ? (
           <p className="empty">{(search.error as Error).message}</p>
         ) : term.length > 1 && !search.data ? (
           <Loading />
@@ -91,7 +96,7 @@ export function Find() {
           <p className="empty">No series with that name. Try the original title.</p>
         ) : null}
       </div>
-      {term.length > 1 && (
+      {term.length > 1 && !search.error && (
         <ul className="results">
           {search.data?.map((result) => (
             <Result key={result.id} result={result} owned={owned.has(result.id)} />
