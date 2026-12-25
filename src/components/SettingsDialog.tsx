@@ -32,7 +32,7 @@ export function SettingsDialog({ onClose, onLock }: { onClose: () => void; onLoc
       const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
       const link = document.createElement("a");
       link.href = url;
-      link.download = `rerun-${localDay()}.json`;
+      link.download = `tv-time-${localDay()}.json`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {

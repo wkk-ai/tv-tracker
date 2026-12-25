@@ -102,7 +102,7 @@ export function App() {
         <div className="top-inner">
           <a className="logo" href="#/">
             <img src="./icon.svg" alt="" width={28} height={28} />
-            Rerun
+            TV Time
           </a>
           <nav className="tabs" aria-label="Main">
             {TABS.map(({ path: target, label, Icon }) => (

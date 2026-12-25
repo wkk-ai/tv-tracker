@@ -31,7 +31,7 @@ export function KeyGate({ onUnlock }: { onUnlock: () => void }) {
     <main className="gate">
       <form onSubmit={submit}>
         <img src="./icon.svg" alt="" width={56} height={56} />
-        <h1>Rerun</h1>
+        <h1>TV Time</h1>
         {/* Lets password managers save the entry under a name. */}
         <input type="text" name="username" autoComplete="username" value="rerun" readOnly hidden />
         <label htmlFor="password">Password</label>

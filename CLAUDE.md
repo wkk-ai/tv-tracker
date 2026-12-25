@@ -1,4 +1,4 @@
-# Rerun (TV tracker)
+# TV Time (personal TV tracker)
 
 - One row in `watches` is one viewing. Never store a counter: times and hours are always computed from rows.
 - `watched_on` null means "date unknown": it counts in totals, never in charts.
@@ -8,3 +8,4 @@
 - Text on screen: English, short, plain words. No jargon.
 - Before saying done: `npm run lint`, `npm test`, `npm run build`, then look at the real screens at phone and desktop widths, light and dark.
 - Mistakes worth remembering go in `.claude/napkin.md`.
+- The saved names that start with `rerun-` (password, theme) come from the old app name. Keep them, or everyone signed in is logged out.

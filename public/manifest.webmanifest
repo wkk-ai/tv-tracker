@@ -1,6 +1,6 @@
 {
-  "name": "Rerun",
-  "short_name": "Rerun",
+  "name": "TV Time",
+  "short_name": "TV Time",
   "description": "Which series I watched, how many times, and how long it took.",
   "start_url": "./",
   "scope": "./",

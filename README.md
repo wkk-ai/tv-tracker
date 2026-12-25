@@ -1,6 +1,6 @@
-# Rerun
+# TV Time
 
-My own TV series tracker. It remembers which episodes I watched, how many times, and how long it all took.
+My own TV series tracker, for personal use. Not connected to the former TV Time app or its company. It remembers which episodes I watched, how many times, and how long it all took.
 
 **Site:** https://wkk-ai.github.io/tv-tracker/
 
