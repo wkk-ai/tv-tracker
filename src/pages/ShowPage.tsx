@@ -207,7 +207,6 @@ export function ShowPage({ id }: { id: number }) {
         <SeasonBlock
           key={season.number}
           season={season}
-          rewatching={show.rewatching}
           busy={busy}
           isBusy={(episode) => isBusy(id, episode)}
           open={toggled[season.number] ?? season.number === currentSeason}
@@ -260,7 +259,7 @@ export function ShowPage({ id }: { id: number }) {
           title={open.title}
           confirm={open.firstTime ? "Mark as watched" : "Count it again"}
           firstTime={open.firstTime}
-          initial={open.firstTime ? "aired" : "today"}
+          initial={open.firstTime ? "unknown" : "today"}
           onClose={close}
           onConfirm={(date) => {
             close();

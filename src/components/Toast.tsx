@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 
 export type ToastAction = { label: string; run: () => void };
-type Message = { id: number; text: string; actions: ToastAction[] };
-type Notify = (text: string, actions?: ToastAction[]) => void;
+type Message = { id: number; text: string; actions: ToastAction[]; retries: (() => void)[] };
+/** With "retry" the message gets a "Try again" button. Failures shown together are repeated together. */
+type Notify = (text: string, actions?: ToastAction[], retry?: () => void) => void;
 
 const ToastContext = createContext<Notify>(() => undefined);
 export const useToast = () => useContext(ToastContext);
@@ -10,9 +11,15 @@ export const useToast = () => useContext(ToastContext);
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);
   const [held, setHeld] = useState(false);
-  const notify = useCallback<Notify>((text, actions = []) => {
+  const notify = useCallback<Notify>((text, actions = [], retry) => {
     setHeld(false);
-    setMessage({ id: performance.now(), text, actions });
+    const id = performance.now();
+    setMessage((current) => {
+      if (!retry) return { id, text, actions, retries: [] };
+      const retries = [...(current?.retries ?? []), retry];
+      const again = { label: "Try again", run: () => retries.forEach((run) => run()) };
+      return { id, text: retries.length > 1 ? `${retries.length} changes not saved` : text, actions: [again], retries };
+    });
   }, []);
 
   // Stays while the pointer or keyboard is on it.

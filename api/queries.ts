@@ -89,7 +89,8 @@ select json_build_object(
     select coalesce(json_agg(json_build_object(
       'id', ep.id, 'season', ep.season, 'number', ep.number, 'name', ep.name, 'airdate', ep.airdate,
       'minutes', ep.minutes, 'image', ep.image, 'summary', ep.summary,
-      'aired', coalesce(ep.aired, false), 'times', ep.times, 'last_watched', ep.last_watched
+      'aired', coalesce(ep.aired, false), 'times', ep.times, 'due_again', ep.due_again,
+      'last_watched', ep.last_watched
     ) order by ep.season, ep.number), '[]')
     from (${EPISODE_ROWS} where e.show_id = $2::int) ep
   )
@@ -136,18 +137,29 @@ replaced as (
   join episodes e on e.show_id = saved.id
   join incoming i on i.season = e.season and i.number = e.number
   where not exists (select 1 from incoming same where same.id = e.id)
-    and not exists (select 1 from episodes known where known.id = i.id)
+    -- An id already known under another number is a different episode.
+    and not exists (
+      select 1 from episodes known
+      where known.id = i.id and (known.season, known.number) is distinct from (e.season, e.number)
+    )
   group by e.id
 ),
+-- If TVmaze listed one episode twice, both copies can hold the same marking. Only one of them can move.
+moving as (
+  select distinct on (r.new_id, w.batch) w.id, r.new_id
+  from watches w join replaced r on r.old_id = w.episode_id
+  where not exists (select 1 from watches there where there.episode_id = r.new_id and there.batch = w.batch)
+  order by r.new_id, w.batch, w.id
+),
 moved as (
-  update watches w set episode_id = r.new_id from replaced r where w.episode_id = r.old_id returning w.id
+  update watches w set episode_id = m.new_id from moving m where w.id = m.id returning w.id
 ),
 -- Episodes TVmaze dropped go away too, unless Will has watched them.
 dropped as (
   delete from episodes e using saved
   where e.show_id = saved.id
     and not exists (select 1 from incoming i where i.id = e.id)
-    and (e.id in (select old_id from replaced) or not exists (select 1 from watches w where w.episode_id = e.id))
+    and not exists (select 1 from watches w where w.episode_id = e.id and w.id not in (select id from moving))
   returning e.id
 )
 select json_build_object('id', (select id from saved), 'episodes', (select count(*) from upserted)) as data`;

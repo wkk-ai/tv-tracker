@@ -49,8 +49,8 @@ export function WatchProvider({ children }: { children: ReactNode }) {
   const notify = useToast();
 
   const watch = useMemo<Watch>(() => {
-    /** Locks the buttons, saves, reports a failure with a way to repeat it, and refreshes. */
-    async function save(showId: number, action: () => Promise<void>, episodeId?: number, onFail?: () => void) {
+    /** Locks the buttons, saves, reports a failure and refreshes. Only actions that are safe to repeat offer "Try again". */
+    async function save(showId: number, action: () => Promise<void>, episodeId?: number, onFail?: () => void, repeatable = true) {
       const lock = episodeId === undefined ? `${showId}` : `${showId}/${episodeId}`;
       setLocks((current) => [...current, lock]);
       const unlockAt = wait(LOCK_TIME);
@@ -60,8 +60,7 @@ export function WatchProvider({ children }: { children: ReactNode }) {
       } catch (error) {
         onFail?.();
         const gone = error instanceof ApiError && error.status === 404;
-        const again = { label: "Try again", run: () => void save(showId, action, episodeId) };
-        notify((error as Error).message, gone ? [] : [again]);
+        notify((error as Error).message, [], gone || !repeatable ? undefined : () => void save(showId, action, episodeId));
       }
       // Refreshing in the middle of other saves would briefly show old numbers.
       if (--saving.current === 0) await refresh().catch(() => undefined);
@@ -129,6 +128,8 @@ export function WatchProvider({ children }: { children: ReactNode }) {
           },
           episode,
           () => episode !== undefined && tickEpisode(showId, episode, 1),
+          // The answer may have been lost after the removal. Repeating it would take away an older viewing too.
+          false,
         );
       },
       change: (showId, action, done) =>

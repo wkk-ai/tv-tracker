@@ -41,6 +41,8 @@ export type Episode = EpisodeRef & {
   summary: string | null;
   aired: boolean;
   times: number;
+  /** Seen before, but not yet in the current rewatch. */
+  due_again: boolean;
   last_watched: string | null;
 };
 

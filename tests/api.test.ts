@@ -102,6 +102,32 @@ describe("refreshing from TVmaze", () => {
     expect(data).toMatchObject({ episodes: 6, watched: 6, rounds: 2, minutes: 744 });
   });
 
+  it("merges an episode TVmaze listed twice, whichever id stays", async () => {
+    const twice = (ids: number[]) =>
+      tvmaze.overrides.set(5, (original) => {
+        const [first, ...rest] = original._embedded.episodes;
+        return { ...original, _embedded: { episodes: [...ids.map((id) => ({ ...first, id })), ...rest] } };
+      });
+    twice([5001, 5777]);
+    await call("POST", "/shows", { id: 5 });
+    await mark(5, { episode: 5001 });
+    await mark(5, { date: null });
+    // The second id was already known when the first one goes.
+    twice([5777]);
+    expect((await call("POST", "/shows", { id: 5 })).data).toMatchObject({ episodes: 6, watched: 6, viewings: 7 });
+
+    // Both copies were marked together, then a third id replaces them. Nothing is lost.
+    twice([5777, 5888]);
+    await call("POST", "/shows", { id: 5 });
+    await mark(5, { episode: 5888 });
+    await mark(5, { date: null });
+    const before = (await show(5)).viewings;
+    twice([5999]);
+    const after = await call("POST", "/shows", { id: 5 });
+    expect(after.status).toBe(200);
+    expect(after.data.viewings).toBe(before);
+  });
+
   it("is not blocked by series TVmaze no longer has", async () => {
     await call("POST", "/shows", { id: 2 });
     await sql.pool.query("insert into shows (id, name) select 900 + n, 'Gone' from generate_series(1, 12) n");
@@ -177,6 +203,7 @@ describe("watching and rewatching", () => {
     expect(started.data).toMatchObject({ rewatching: true, due: 6, minutes_left: 372, next: { number: 1 } });
     await mark(5, { episode: 5001 });
     expect(await show(5)).toMatchObject({ rewatching: true, due: 5, next: { number: 2 } });
+    expect((await show(5)).list.map((episode: { due_again: boolean }) => episode.due_again)).toEqual([false, true, true, true, true, true]);
     const batch = randomUUID();
     expect((await mark(5, { batch })).data.added).toBe(5); // Finishes this rewatch only.
     expect(await show(5)).toMatchObject({ rewatching: false, rounds: 2, next: null });

@@ -90,8 +90,6 @@ function EpisodeRow({ episode, busy, onMark, onUnmark }: RowProps) {
 
 type SeasonProps = {
   season: Season;
-  /** The whole series is in rewatch mode. */
-  rewatching: boolean;
   busy: boolean;
   isBusy: (episodeId: number) => boolean;
   onMark: (episode: Episode) => void;
@@ -102,8 +100,9 @@ type SeasonProps = {
   onUnmarkSeason: () => void;
 };
 
-export function SeasonBlock({ season, rewatching, open, busy, isBusy, onToggle, onMark, onUnmark, onMarkSeason, onUnmarkSeason }: SeasonProps) {
+export function SeasonBlock({ season, open, busy, isBusy, onToggle, onMark, onUnmark, onMarkSeason, onUnmarkSeason }: SeasonProps) {
   const complete = season.aired > 0 && season.rounds > 0;
+  const dueAgain = season.episodes.some((episode) => episode.aired && episode.due_again);
   const panelId = `season-${season.number}`;
   return (
     <section className="season">
@@ -132,7 +131,7 @@ export function SeasonBlock({ season, rewatching, open, busy, isBusy, onToggle, 
               <Undo2 size={18} aria-hidden="true" /> <span aria-hidden="true">Undo last</span>
             </button>
             <button type="button" className="button" disabled={busy} onClick={onMarkSeason}>
-              {!complete ? "Mark season" : rewatching ? "Mark rewatch" : "Mark again"}
+              {!complete ? "Mark season" : dueAgain ? "Mark rewatch" : "Mark again"}
             </button>
           </span>
         )}
